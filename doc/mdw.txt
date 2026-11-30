@@ -285,8 +285,9 @@ without a query or fragment for another deployment, for example
 ==============================================================================
 COMPATIBILITY                                                *mdw-compatibility*
 
-Neovim 0.11 or newer. Tests run on Neovim 0.12 on x86_64-linux. mdw is Lua
-and does not ship a binary, so it does not need a separate build per system.
+Neovim 0.11 or newer. CI tests Neovim 0.11.0 and the latest stable release on
+x86_64 Linux. mdw is Lua and does not ship a binary, so it does not need a
+separate build per system.
 
 Git finds the workspace toplevel. Without git, the workspace is the current
 file's directory. `workspace.root` skips that lookup.
