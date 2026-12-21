@@ -303,6 +303,7 @@ Configuration:
   require("mdw").setup({
     graph = {
       enabled = false,
+      workspaces = "vault",
       command = nil,
       maps = {
         open = "<leader>mG",
@@ -336,7 +337,17 @@ When `graph.enabled` is false (the default), mdw maps no graph keys. When
 graph view and `graph.maps.local_graph` (if set) opens the local graph. Set
 either map to `false` or `""` to disable it.
 
+Workspace guard:
+`graph.workspaces` controls which directories can open the graph view:
+	`"vault"`     (default) Obsidian vaults (`.obsidian`), pinned
+	              `workspace.root`, and Markdown note directories; refuses
+	              software codebases and folders with no notes.
+	`"obsidian"`  Only directories containing `.obsidian`.
+	`"any"`       Allow any directory.
+Run `:Mdw! graph` to bypass the guard once.
+
 TUI controls:
+	`Tab`/`S-Tab` Cycle nodes and center the selected note in the viewport.
 	`e` / `o`    Open the selected note in the Neovim window.
 	`v`          Open the selected note in a vertical split.
 	`s`          Open the selected note in a horizontal split.

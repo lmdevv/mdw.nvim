@@ -16,6 +16,86 @@ local DEFAULT_FLAGS = {
   "arrows",
 }
 
+local CODEBASE_MARKERS = {
+  "Cargo.toml",
+  "package.json",
+  "pyproject.toml",
+  "setup.py",
+  "go.mod",
+  "flake.nix",
+  "Makefile",
+  "GNUmakefile",
+  "CMakeLists.txt",
+  "tsconfig.json",
+  "composer.json",
+  "Gemfile",
+  "pom.xml",
+  "build.gradle",
+  "build.gradle.kts",
+  "mix.exs",
+  "deno.json",
+  "deno.jsonc",
+  "pubspec.yaml",
+  "Package.swift",
+  "meson.build",
+  "build.zig",
+  "justfile",
+  "Justfile",
+}
+
+local CODE_EXTENSIONS = {
+  lua = true,
+  rs = true,
+  ts = true,
+  tsx = true,
+  js = true,
+  jsx = true,
+  mjs = true,
+  cjs = true,
+  py = true,
+  go = true,
+  c = true,
+  h = true,
+  cpp = true,
+  cc = true,
+  cxx = true,
+  hpp = true,
+  java = true,
+  kt = true,
+  kts = true,
+  swift = true,
+  rb = true,
+  php = true,
+  nix = true,
+  sh = true,
+  bash = true,
+  zsh = true,
+  zig = true,
+  cs = true,
+  ex = true,
+  exs = true,
+  hs = true,
+  ml = true,
+  mli = true,
+  scala = true,
+  vue = true,
+  svelte = true,
+  css = true,
+  scss = true,
+  html = true,
+  sql = true,
+  tf = true,
+  proto = true,
+}
+
+local SKIP_SCAN_DIRS = {
+  node_modules = true,
+  target = true,
+  dist = true,
+  build = true,
+  vendor = true,
+}
+
 local mapped_keys = {}
 
 local session = {
@@ -516,6 +596,104 @@ function M.root(bufnr)
   return workspace.resolve(bufnr)
 end
 
+local function is_code_file(name)
+  local ext = name:match("%.([^%.]+)$")
+  return ext ~= nil and CODE_EXTENSIONS[ext:lower()] == true
+end
+
+local function scan_workspace_mix(root)
+  local notes = 0
+  local code = 0
+  local seen = 0
+  local max_files = 250
+  local max_depth = 4
+
+  local function walk(dir, depth)
+    if depth > max_depth or seen >= max_files then
+      return
+    end
+    local ok, iter = pcall(vim.fs.dir, dir)
+    if not ok or type(iter) ~= "function" then
+      return
+    end
+    for name, typ in iter do
+      if seen >= max_files then
+        return
+      end
+      if name:sub(1, 1) ~= "." and not SKIP_SCAN_DIRS[name] then
+        if typ == "directory" then
+          walk(dir .. "/" .. name, depth + 1)
+        elseif typ == "file" or typ == "link" then
+          seen = seen + 1
+          if workspace.is_note_name(name) then
+            notes = notes + 1
+          elseif is_code_file(name) then
+            code = code + 1
+          end
+        end
+      end
+    end
+  end
+
+  walk(root, 0)
+  return notes, code
+end
+
+function M.eligible(root, opts)
+  opts = opts or {}
+  local cfg = config.get()
+  local policy = opts.workspaces or cfg.graph.workspaces or "vault"
+  if opts.force == true or policy == "any" then
+    return true, nil, "any"
+  end
+
+  local norm_root = workspace.normalize(root)
+  local obs_stat = vim.uv.fs_stat(norm_root .. "/.obsidian")
+  if obs_stat and obs_stat.type == "directory" then
+    return true, nil, "obsidian"
+  end
+  if policy == "obsidian" then
+    return false,
+      "graph view requires an Obsidian vault (.obsidian directory not found); use :Mdw! graph to open anyway",
+      "not-obsidian"
+  end
+
+  local pinned = cfg.workspace.root
+  if type(pinned) == "string" and pinned ~= "" then
+    local pinned_norm = pinned:sub(1, 1) == "/" and workspace.normalize(pinned)
+      or workspace.normalize(vim.fn.getcwd() .. "/" .. pinned)
+    if pinned_norm == norm_root then
+      return true, nil, "pinned"
+    end
+  end
+
+  for _, marker in ipairs(CODEBASE_MARKERS) do
+    if vim.uv.fs_stat(norm_root .. "/" .. marker) then
+      return false,
+        string.format("graph view is disabled in codebases (found %s); use :Mdw! graph to open anyway", marker),
+        "codebase"
+    end
+  end
+
+  local notes, code = scan_workspace_mix(norm_root)
+  if notes == 0 then
+    return false,
+      "graph view requires an Obsidian vault or Markdown workspace (no notes found); use :Mdw! graph to open anyway",
+      "no-notes"
+  end
+  if code > 0 and (notes < 2 or code * 4 > notes) then
+    return false,
+      string.format(
+        "graph view is disabled in codebases (%d code files, %d notes); use :Mdw! graph to open anyway",
+        code,
+        notes
+      ),
+      "codebase"
+  end
+
+  return true, nil, "markdown"
+end
+
 function M.argv(root, opts)
   opts = opts or {}
   local cfg = config.get()
@@ -605,6 +783,10 @@ function M.open(opts)
     or vim.api.nvim_get_current_buf()
 
   local root = opts.root and workspace.normalize(opts.root) or M.root(source_buf)
+  local allowed, reason = M.eligible(root, opts)
+  if not allowed then
+    return nil, reason
+  end
   local scope = opts.scope or "global"
   local depth = opts.depth or config.get().graph.defaults.depth or 1
 
@@ -781,11 +963,11 @@ function M.toggle(opts)
   return M.open(opts)
 end
 
-function M.open_local(depth)
+function M.open_local(depth, opts)
   if depth ~= nil and (type(depth) ~= "number" or depth < 1 or depth > 5 or depth % 1 ~= 0) then
     return nil, "graph depth must be an integer between 1 and 5"
   end
-  return M.open({ scope = "local", depth = depth })
+  return M.open(vim.tbl_extend("force", opts or {}, { scope = "local", depth = depth }))
 end
 
 function M.platform_target(uname)

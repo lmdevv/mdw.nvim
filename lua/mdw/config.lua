@@ -66,6 +66,7 @@ local defaults = {
   },
   graph = {
     enabled = false,
+    workspaces = "vault",
     command = nil,
     maps = {
       open = "<leader>mG",
@@ -246,6 +247,10 @@ function M.apply(opts)
   if graph.enabled ~= nil and type(graph.enabled) ~= "boolean" then
     error("mdw: graph.enabled must be a boolean")
   end
+  local graph_workspaces = { vault = true, obsidian = true, any = true }
+  if graph.workspaces ~= nil and graph_workspaces[graph.workspaces] ~= true then
+    error("mdw: graph.workspaces must be vault, obsidian, or any")
+  end
   if graph.command ~= nil and type(graph.command) ~= "string" then
     error("mdw: graph.command must be a string")
   end
@@ -390,6 +395,7 @@ function M.apply(opts)
     },
     graph = {
       enabled = graph.enabled == true,
+      workspaces = graph.workspaces or "vault",
       command = graph.command ~= "" and graph.command or nil,
       maps = {
         open = graph_map_key("open", "<leader>mG"),

@@ -213,7 +213,7 @@ local function edit_meta(key, value)
   index.sync_buffer(vim.api.nvim_get_current_buf(), "buffer")
 end
 
-local function dispatch(args, line1, line2)
+local function dispatch(args, line1, line2, bang)
   local sub, rest = args:match("^(%S+)%s*(.*)$")
   if sub == nil then
     if workspace.is_note_name(vim.api.nvim_buf_get_name(0))
@@ -350,7 +350,7 @@ local function dispatch(args, line1, line2)
   elseif sub == "graph" then
     local graph = require("mdw.graph")
     if rest == "" then
-      local ok, err = graph.toggle()
+      local ok, err = graph.toggle({ force = bang })
       if not ok and err then
         vim.notify("mdw: " .. err, vim.log.levels.ERROR)
       end
@@ -366,7 +366,7 @@ local function dispatch(args, line1, line2)
             return
           end
         end
-        local ok, err = graph.open_local(depth)
+        local ok, err = graph.open_local(depth, { force = bang })
         if not ok and err then
           vim.notify("mdw: " .. err, vim.log.levels.ERROR)
         end
@@ -417,10 +417,11 @@ function M.setup(opts)
   pcall(vim.cmd, "cunabbrev mdw")
   vim.cmd("cnoreabbrev <expr> mdw v:lua.require('mdw').command_abbrev()")
   vim.api.nvim_create_user_command("Mdw", function(cmd)
-    dispatch(vim.trim(cmd.args or ""), cmd.line1, cmd.line2)
+    dispatch(vim.trim(cmd.args or ""), cmd.line1, cmd.line2, cmd.bang)
   end, {
     nargs = "*",
     range = true,
+    bang = true,
     complete = complete,
     desc = "Markdown workspace notes",
   })

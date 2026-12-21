@@ -2056,6 +2056,84 @@ add("health check reports graph status", function()
   mdw.setup({})
 end)
 
+add("graph workspace eligibility blocks codebases and allows vaults", function()
+  local mdw = require("mdw")
+  local config = require("mdw.config")
+  local graph = require("mdw.graph")
+
+  eq(config.defaults().graph.workspaces, "vault", "graph.workspaces defaults to vault")
+  local bad_ok = pcall(mdw.setup, { graph = { workspaces = "nope" } })
+  eq(bad_ok, false, "invalid graph.workspaces is rejected")
+
+  mdw.setup({ graph = { enabled = true } })
+
+  -- 1. Pure Markdown vault is eligible.
+  local md_vault = tmp()
+  write(md_vault, "Welcome.md", "# Welcome\n\n[[Notes]]\n")
+  write(md_vault, "Notes.md", "# Notes\n")
+  write(md_vault, "assets/pic.png", "png")
+  local ok_md, err_md, kind_md = graph.eligible(md_vault)
+  eq(ok_md, true, "pure markdown vault is eligible")
+  eq(err_md, nil, "no error for pure markdown vault")
+  eq(kind_md, "markdown", "pure markdown vault kind")
+
+  -- 2. Obsidian vault is always eligible, even with codebase markers present.
+  local obs_vault = tmp()
+  vim.fn.mkdir(obs_vault .. "/.obsidian", "p")
+  write(obs_vault, "flake.nix", "{}\n")
+  write(obs_vault, "Index.md", "# Index\n")
+  local ok_obs, err_obs, kind_obs = graph.eligible(obs_vault)
+  eq(ok_obs, true, "obsidian vault is eligible even with flake.nix")
+  eq(err_obs, nil, "no error for obsidian vault")
+  eq(kind_obs, "obsidian", "obsidian vault kind")
+
+  -- 3. Codebase with marker (Cargo.toml / flake.nix) is rejected.
+  local rust_repo = tmp()
+  write(rust_repo, "Cargo.toml", "[package]\nname = 'app'\n")
+  write(rust_repo, "README.md", "# App\n")
+  local ok_code, err_code, kind_code = graph.eligible(rust_repo)
+  eq(ok_code, false, "codebase with Cargo.toml is rejected")
+  truthy(err_code and err_code:find("Cargo.toml", 1, true) ~= nil, "rejection names marker")
+  eq(kind_code, "codebase", "codebase kind")
+
+  -- Force override and policy="any" both allow opening on a codebase.
+  local ok_force, err_force, kind_force = graph.eligible(rust_repo, { force = true })
+  eq(ok_force, true, "force override allows codebase")
+  eq(err_force, nil, "no error with force")
+  eq(kind_force, "any", "force kind")
+
+  -- 4. Codebase without marker files but with source files is rejected.
+  local lua_dir = tmp()
+  write(lua_dir, "README.md", "# Scripts\n")
+  write(lua_dir, "src/init.lua", "return {}\n")
+  write(lua_dir, "src/util.lua", "return {}\n")
+  local ok_src, _, kind_src = graph.eligible(lua_dir)
+  eq(ok_src, false, "source code directory is rejected")
+  eq(kind_src, "codebase", "mixed code dir kind")
+
+  -- 5. Empty directory with no notes is rejected.
+  local empty_dir = tmp()
+  local ok_empty, _, kind_empty = graph.eligible(empty_dir)
+  eq(ok_empty, false, "empty directory is rejected")
+  eq(kind_empty, "no-notes", "empty dir kind")
+
+  -- 6. Strict obsidian policy rejects plain Markdown folder, allows .obsidian.
+  mdw.setup({ graph = { enabled = true, workspaces = "obsidian" } })
+  local ok_plain_strict, _, kind_plain_strict = graph.eligible(md_vault)
+  eq(ok_plain_strict, false, "obsidian policy rejects plain markdown folder")
+  eq(kind_plain_strict, "not-obsidian", "not-obsidian kind")
+  local ok_obs_strict = graph.eligible(obs_vault)
+  eq(ok_obs_strict, true, "obsidian policy allows .obsidian vault")
+
+  -- 7. graph.open() rejects codebase before spawning any process.
+  mdw.setup({ graph = { enabled = true, workspaces = "vault", command = rust_repo .. "/missing" } })
+  local opened, open_err = graph.open({ root = rust_repo, no_prompt = true })
+  eq(opened, nil, "graph.open refuses codebase")
+  truthy(open_err and open_err:find("Cargo.toml", 1, true) ~= nil, "graph.open reports codebase marker")
+
+  mdw.setup({})
+end)
+
 local function finish()
   vim.cmd.cd(saved_cwd)
   for _, dir in ipairs(temps) do

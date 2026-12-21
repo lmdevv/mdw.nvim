@@ -147,9 +147,9 @@ Set `preview.backend = "browser"` to make `:mdw preview` and bare `:mdw` on a no
 
 **Editing.** `:mdw list continue`, `nest`, `unnest`, and `check` edit the current list item. Bind them with `lists.maps` if you want keys. `:mdw format` and `:mdw lint` use rumdl. `:mdw image` saves a clipboard PNG under `assets/` and inserts a Markdown image.
 
-**Graph view.** `:mdw graph` opens an interactive workspace graph TUI in a persistent floating terminal (toggling hides the window without restarting the layout). `:mdw graph local [depth]` opens the local neighborhood around the current note (depth 1-5), `:mdw graph close` stops the session, and `:mdw graph install` downloads a verified prebuilt release binary (or builds from source with `--source` / cargo fallback). When `graph.enabled = true`, mdw maps `<leader>mG` to toggle the graph; when `graph.enabled` is false (the default), no key is mapped.
+**Graph view.** `:mdw graph` opens an interactive workspace graph TUI in a persistent floating terminal (toggling hides the window without restarting the layout). By default (`graph.workspaces = "vault"`), it opens only in Obsidian vaults (`.obsidian`) and Markdown note folders, refusing software codebases; set `graph.workspaces = "obsidian"` for `.obsidian` vaults only, `"any"` to allow all folders, or run `:Mdw! graph` to force-open once. `:mdw graph local [depth]` opens the local neighborhood around the current note (depth 1-5), `:mdw graph close` stops the session, and `:mdw graph install` downloads a verified prebuilt release binary (or builds from source with `--source` / cargo fallback). When `graph.enabled = true`, mdw maps `<leader>mG` to toggle the graph; when `graph.enabled` is false (the default), no key is mapped.
 
-Inside the graph, `e` or `o` opens the selected note in Neovim, `v`, `s`, and `t` open it in a vertical split, horizontal split, or tab, and opening an unresolved wikilink prompts mdw to create the note. Press `Enter` for the Markdown inspector (Outline, Links, and Preview), `g` for the local graph (`[` and `]` adjust depth from 1 to 5), `/` to search, and `q` to close. When `.obsidian/graph.json` is present, its filter and display defaults are loaded automatically.
+Inside the graph, `Tab` / `Shift+Tab` and arrow keys (`H`/`J`/`K`/`L`) shift focus and center the selected note in the viewport, `e` or `o` opens it in Neovim, `v`, `s`, and `t` open it in a vertical split, horizontal split, or tab, and opening an unresolved wikilink prompts mdw to create the note. Press `Enter` for the Markdown inspector (Outline, Links, and Preview), `g` for the local graph (`[` and `]` adjust depth from 1 to 5), `/` to search, and `q` to close. When `.obsidian/graph.json` is present, its filter and display defaults are loaded automatically.
 
 ## How it works
 
@@ -202,6 +202,7 @@ require("mdw").setup({
   },
   graph = {
     enabled = false, -- set true to map <leader>mG (and auto-install mdw-graph in NixVim)
+    workspaces = "vault", -- "vault", "obsidian", or "any"
     command = nil, -- optional custom mdw-graph executable path
     maps = {
       open = "<leader>mG", -- set false to disable
