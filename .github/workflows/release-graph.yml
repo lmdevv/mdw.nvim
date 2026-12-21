@@ -20,10 +20,10 @@ jobs:
             os: ubuntu-24.04-arm
           - asset_target: aarch64-darwin
             rust_target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-latest
           - asset_target: x86_64-darwin
             rust_target: x86_64-apple-darwin
-            os: macos-14
+            os: macos-latest
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
