@@ -366,6 +366,8 @@ fn render_graph_canvas(frame: &mut Frame, app: &AppState, area: Rect) {
     }
 
     let focus_idx = app.hovered.or(app.selected);
+    let dim_non_neighbors =
+        focus_idx.is_some() && !(matches!(app.scope, GraphScope::Local { .. }) && app.hovered.is_none());
     let mut focus_neighbors: HashSet<VisibleIdx> = HashSet::new();
     if let Some(fidx) = focus_idx {
         focus_neighbors.insert(fidx);
@@ -399,7 +401,7 @@ fn render_graph_canvas(frame: &mut Frame, app: &AppState, area: Rect) {
 
         let (color, prio) = if incident {
             (Color::LightCyan, 2)
-        } else if focus_idx.is_some() {
+        } else if dim_non_neighbors {
             (Color::DarkGray, 0)
         } else {
             (Color::Gray, 1)
@@ -452,7 +454,7 @@ fn render_graph_canvas(frame: &mut Frame, app: &AppState, area: Rect) {
             style = Style::default()
                 .fg(Color::Yellow)
                 .add_modifier(Modifier::BOLD);
-        } else if focus_idx.is_some() && !is_neighbor {
+        } else if dim_non_neighbors && !is_neighbor {
             fg = Color::DarkGray;
             style = Style::default().fg(fg);
         }
@@ -535,7 +537,7 @@ fn render_graph_canvas(frame: &mut Frame, app: &AppState, area: Rect) {
                     .add_modifier(Modifier::BOLD),
                 2 => Style::default().fg(Color::Cyan),
                 _ => {
-                    if focus_idx.is_some() {
+                    if dim_non_neighbors {
                         Style::default().fg(Color::DarkGray)
                     } else {
                         Style::default().fg(Color::Gray)
@@ -1106,7 +1108,8 @@ fn render_status_bar(frame: &mut Frame, app: &AppState, area: Rect) {
     let right_text = if let Some(ref msg) = app.status_message {
         format!("  {msg}")
     } else {
-        "  /:search F:query f:filter g:local Enter:inspect e/v/s/t:open ?:help q:quit".to_string()
+        "  /:search F:query f:filter g:local [/]:depth Enter:inspect e/v/s/t:open ?:help q:quit"
+            .to_string()
     };
     left_spans.push(Span::styled(
         right_text,
@@ -1272,7 +1275,7 @@ fn render_filter_drawer(frame: &mut Frame, app: &AppState, area: Rect, cursor: u
         ]));
     }
     lines.push(Line::from(Span::styled(
-        "Space/Enter:toggle  Esc:close",
+        "Space/Enter:toggle  [/]:depth  Esc:close",
         Style::default().fg(Color::DarkGray),
     )));
     frame.render_widget(Paragraph::new(lines), inner);

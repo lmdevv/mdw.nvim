@@ -149,7 +149,7 @@ Set `preview.backend = "browser"` to make `:mdw preview` and bare `:mdw` on a no
 
 **Graph view.** `:mdw graph` opens an interactive workspace graph TUI in a persistent floating terminal (toggling hides the window without restarting the layout). `:mdw graph local [depth]` opens the local neighborhood around the current note (depth 1-5), `:mdw graph close` stops the session, and `:mdw graph install` downloads a verified prebuilt release binary (or builds from source with `--source` / cargo fallback). When `graph.enabled = true`, mdw maps `<leader>mG` to toggle the graph; when `graph.enabled` is false (the default), no key is mapped.
 
-Inside the graph, `e` or `o` opens the selected note in Neovim, `v`, `s`, and `t` open it in a vertical split, horizontal split, or tab, and opening an unresolved wikilink prompts mdw to create the note. Press `Enter` for the Markdown inspector (Outline, Links, and Preview), `g` for the local graph, `/` to search, and `q` to close. When `.obsidian/graph.json` is present, its filter and display defaults are loaded automatically.
+Inside the graph, `e` or `o` opens the selected note in Neovim, `v`, `s`, and `t` open it in a vertical split, horizontal split, or tab, and opening an unresolved wikilink prompts mdw to create the note. Press `Enter` for the Markdown inspector (Outline, Links, and Preview), `g` for the local graph (`[` and `]` adjust depth from 1 to 5), `/` to search, and `q` to close. When `.obsidian/graph.json` is present, its filter and display defaults are loaded automatically.
 
 ## How it works
 

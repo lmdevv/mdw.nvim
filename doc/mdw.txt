@@ -343,6 +343,7 @@ TUI controls:
 	`t`          Open the selected note in a new tab.
 	`Enter`      Open the Markdown inspector (Outline, Links, Preview).
 	`g`          Toggle between global and local graph views.
+	`[` / `]`    Decrease or increase local graph depth (1-5).
 	`/`          Search and filter nodes.
 	`q`          Close the graph window.
 

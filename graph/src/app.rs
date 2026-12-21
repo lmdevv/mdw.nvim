@@ -1188,6 +1188,24 @@ impl AppState {
         }
     }
 
+    fn default_local_center(&self) -> Option<NodeId> {
+        if let Some(h) = self.hovered
+            && let Some(&id) = self.visible.nodes.get(h.0)
+        {
+            return Some(id);
+        }
+        if let Some(id) = self.selected_node_id() {
+            return Some(id);
+        }
+        self.visible
+            .degree
+            .iter()
+            .copied()
+            .enumerate()
+            .max_by_key(|&(i, deg)| (deg, std::cmp::Reverse(i)))
+            .and_then(|(i, _)| self.visible.nodes.get(i).copied())
+    }
+
     fn toggle_local_graph(&mut self) {
         match self.scope {
             GraphScope::Local { .. } => {
@@ -1196,8 +1214,8 @@ impl AppState {
                 self.set_status("Switched to global graph");
             }
             GraphScope::Global => {
-                let Some(node_id) = self.selected_node_id() else {
-                    self.set_status("Select a node first for local graph");
+                let Some(node_id) = self.default_local_center() else {
+                    self.set_status("No nodes available for local graph");
                     return;
                 };
                 self.scope = GraphScope::Local {
@@ -1208,27 +1226,70 @@ impl AppState {
                 let center_idx = self.visible.visible_index(node_id);
                 self.select_visible(center_idx);
                 let title = self.graph.node(node_id).title.clone();
-                self.set_status(format!("Local graph (d={}): {title}", self.local_depth));
+                let count = self.visible.len();
+                let noun = if count == 1 { "node" } else { "nodes" };
+                self.set_status(format!(
+                    "Local graph: {title} (depth {}, {count} {noun})",
+                    self.local_depth
+                ));
             }
         }
     }
 
     fn adjust_local_depth(&mut self, delta: i8) {
-        let next = (self.local_depth as i16 + delta as i16).clamp(1, 5) as u8;
-        if next == self.local_depth {
-            return;
+        match self.scope {
+            GraphScope::Local { center, depth } => {
+                let next = (depth as i16 + delta as i16).clamp(1, 5) as u8;
+                self.local_depth = next;
+                if next != depth {
+                    let prev_count = self.visible.len();
+                    self.scope = GraphScope::Local {
+                        center,
+                        depth: next,
+                    };
+                    self.rebuild_visible_graph(true);
+                    let center_idx = self.visible.visible_index(center);
+                    self.select_visible(center_idx);
+                    let count = self.visible.len();
+                    let noun = if count == 1 { "node" } else { "nodes" };
+                    let diff = count as isize - prev_count as isize;
+                    let status = if diff > 0 {
+                        format!("Local depth {next} ({count} {noun}, +{diff})")
+                    } else if diff < 0 {
+                        format!("Local depth {next} ({count} {noun}, {diff})")
+                    } else {
+                        format!("Local depth {next} ({count} {noun})")
+                    };
+                    self.set_status(status);
+                } else {
+                    let count = self.visible.len();
+                    let noun = if count == 1 { "node" } else { "nodes" };
+                    let bound = if delta < 0 { "min" } else { "max" };
+                    self.set_status(format!("Local depth {next} ({bound}, {count} {noun})"));
+                }
+            }
+            GraphScope::Global => {
+                let Some(center) = self.default_local_center() else {
+                    self.set_status("No nodes available for local graph");
+                    return;
+                };
+                let next = (self.local_depth as i16 + delta as i16).clamp(1, 5) as u8;
+                self.local_depth = next;
+                self.scope = GraphScope::Local {
+                    center,
+                    depth: next,
+                };
+                self.rebuild_visible_graph(true);
+                let center_idx = self.visible.visible_index(center);
+                self.select_visible(center_idx);
+                let title = self.graph.node(center).title.clone();
+                let count = self.visible.len();
+                let noun = if count == 1 { "node" } else { "nodes" };
+                self.set_status(format!(
+                    "Local graph: {title} (depth {next}, {count} {noun})"
+                ));
+            }
         }
-        self.local_depth = next;
-        if let GraphScope::Local { center, .. } = self.scope {
-            self.scope = GraphScope::Local {
-                center,
-                depth: next,
-            };
-            self.rebuild_visible_graph(true);
-            let center_idx = self.visible.visible_index(center);
-            self.select_visible(center_idx);
-        }
-        self.set_status(format!("Local depth: {next}"));
     }
 
     fn toggle_filter_item(&mut self, idx: usize) {
@@ -1474,8 +1535,29 @@ mod tests {
         assert!(matches!(app.scope, GraphScope::Local { depth: 2, .. }));
         assert_eq!(app.visible.len(), global_count);
 
+        app.reduce(Action::AdjustLocalDepth(-1));
+        assert!(matches!(app.scope, GraphScope::Local { depth: 1, .. }));
+        assert_eq!(app.visible.len(), d1_count);
+
+        // At depth 1, '[' stays at 1 and reports the lower bound status.
+        app.reduce(Action::AdjustLocalDepth(-1));
+        assert!(matches!(app.scope, GraphScope::Local { depth: 1, .. }));
+        assert!(app.status_message.as_deref().unwrap_or("").contains("min"));
+
         app.reduce(Action::ToggleLocalGraph);
         assert_eq!(app.scope, GraphScope::Global);
+
+        // Pressing '[' directly from Global enters Local graph around the selected node.
+        app.reduce(Action::AdjustLocalDepth(-1));
+        assert!(matches!(app.scope, GraphScope::Local { depth: 1, .. }));
+        assert_eq!(app.visible.len(), d1_count);
+
+        // Pressing ']' from Global enters Local graph at depth 2.
+        app.reduce(Action::ToggleLocalGraph);
+        assert_eq!(app.scope, GraphScope::Global);
+        app.reduce(Action::AdjustLocalDepth(1));
+        assert!(matches!(app.scope, GraphScope::Local { depth: 2, .. }));
+        assert_eq!(app.visible.len(), global_count);
     }
 
     #[test]

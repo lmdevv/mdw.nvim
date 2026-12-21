@@ -381,6 +381,8 @@ fn map_key_event(mode: &Mode, inspector: &InspectorState, key: KeyEvent) -> Opti
             KeyCode::Down | KeyCode::Char('j') => Some(Action::FilterDown),
             KeyCode::Up | KeyCode::Char('k') => Some(Action::FilterUp),
             KeyCode::Char(' ') | KeyCode::Enter => Some(Action::FilterToggleSelected),
+            KeyCode::Char('[') => Some(Action::AdjustLocalDepth(-1)),
+            KeyCode::Char(']') => Some(Action::AdjustLocalDepth(1)),
             _ => None,
         },
         Mode::Help => match key.code {
@@ -845,6 +847,23 @@ mod tests {
         assert_eq!(
             map_key_event(&normal, &focused, press(KeyCode::Char('v'))),
             Some(Action::OpenTarget(OpenMode::Vsplit))
+        );
+        assert_eq!(
+            map_key_event(&normal, &focused, press(KeyCode::Char('['))),
+            Some(Action::AdjustLocalDepth(-1))
+        );
+        assert_eq!(
+            map_key_event(&normal, &focused, press(KeyCode::Char(']'))),
+            Some(Action::AdjustLocalDepth(1))
+        );
+        let filter_mode = Mode::FilterDrawer { cursor: 0 };
+        assert_eq!(
+            map_key_event(&filter_mode, &unfocused, press(KeyCode::Char('['))),
+            Some(Action::AdjustLocalDepth(-1))
+        );
+        assert_eq!(
+            map_key_event(&filter_mode, &unfocused, press(KeyCode::Char(']'))),
+            Some(Action::AdjustLocalDepth(1))
         );
     }
 
