@@ -1251,7 +1251,7 @@ add("browser preview uses saved bytes and handles routing and failures", functio
   vim.cmd("Mdw preview")
   truthy(opened[#opened]:find("http://localhost:5184/#v=1&doc=", 1, true) == 1, "configured backend and URL are used")
   vim.cmd("Mdw preview invalid")
-  truthy(notices[#notices]:find("browser or obsidian", 1, true), "unknown preview backend explains usage")
+  truthy(notices[#notices]:find("obsidian, browser, or live", 1, true), "unknown preview backend explains usage")
   vim.ui.open = function() return nil, "browser launch failed" end
   vim.cmd("Mdw preview browser")
   truthy(notices[#notices]:find("browser launch failed", 1, true), "browser launch errors reach the user")
@@ -2131,6 +2131,646 @@ add("graph workspace eligibility blocks codebases and allows vaults", function()
   eq(opened, nil, "graph.open refuses codebase")
   truthy(open_err and open_err:find("Cargo.toml", 1, true) ~= nil, "graph.open reports codebase marker")
 
+  mdw.setup({})
+end)
+
+add("live preview config defaults, validation, and completion", function()
+  local mdw = require("mdw")
+  local config = require("mdw.config")
+  mdw.setup({})
+  local cfg = config.get()
+  eq(cfg.preview.backend, "obsidian", "default preview backend remains obsidian")
+  eq(cfg.preview.live.host, "127.0.0.1", "default live host is loopback")
+  eq(cfg.preview.live.port, 0, "default live port is ephemeral 0")
+  eq(cfg.preview.live.open, true, "default live open is true")
+  eq(cfg.preview.live.sync_scroll, true, "default live sync_scroll is true")
+  eq(cfg.preview.live.follow_buffer, true, "default live follow_buffer is true")
+  eq(cfg.preview.live.debounce_ms, 40, "default live debounce_ms is 40")
+  eq(cfg.preview.live.theme, "auto", "default live theme is auto")
+
+  mdw.setup({
+    preview = {
+      backend = "live",
+      live = {
+        host = "127.0.0.1",
+        port = 8123,
+        open = false,
+        sync_scroll = false,
+        follow_buffer = false,
+        debounce_ms = 15,
+        theme = "dark",
+      },
+    },
+  })
+  cfg = config.get()
+  eq(cfg.preview.backend, "live", "live backend is accepted")
+  eq(cfg.preview.live.port, 8123, "custom live port is stored")
+  eq(cfg.preview.live.open, false, "custom live open is stored")
+  eq(cfg.preview.live.sync_scroll, false, "custom live sync_scroll is stored")
+  eq(cfg.preview.live.follow_buffer, false, "custom live follow_buffer is stored")
+  eq(cfg.preview.live.debounce_ms, 15, "custom live debounce_ms is stored")
+  eq(cfg.preview.live.theme, "dark", "custom live theme is stored")
+
+  eq(pcall(mdw.setup, { preview = { live = "bad" } }), false, "preview.live must be a table")
+  eq(pcall(mdw.setup, { preview = { live = { host = "" } } }), false, "preview.live.host cannot be empty")
+  eq(pcall(mdw.setup, { preview = { live = { host = "0.0.0.0" } } }), false, "non-loopback host rejected")
+  eq(pcall(mdw.setup, { preview = { live = { host = "localhost" } } }), true, "localhost host accepted")
+  eq(pcall(mdw.setup, { preview = { live = { host = "::1" } } }), true, "IPv6 loopback host accepted")
+  eq(pcall(mdw.setup, { preview = { live = { port = -1 } } }), false, "negative port rejected")
+  eq(pcall(mdw.setup, { preview = { live = { port = 70000 } } }), false, "port > 65535 rejected")
+  eq(pcall(mdw.setup, { preview = { live = { port = 12.5 } } }), false, "non-integer port rejected")
+  eq(pcall(mdw.setup, { preview = { live = { open = "yes" } } }), false, "non-boolean open rejected")
+  eq(pcall(mdw.setup, { preview = { live = { sync_scroll = 1 } } }), false, "non-boolean sync_scroll rejected")
+  eq(pcall(mdw.setup, { preview = { live = { follow_buffer = 0 } } }), false, "non-boolean follow_buffer rejected")
+  eq(pcall(mdw.setup, { preview = { live = { debounce_ms = -5 } } }), false, "negative debounce_ms rejected")
+  eq(pcall(mdw.setup, { preview = { live = { theme = "solarized" } } }), false, "invalid theme rejected")
+
+  same(vim.fn.getcompletion("Mdw preview l", "cmdline"), { "live" }, "live backend completes")
+  same(vim.fn.getcompletion("Mdw preview s", "cmdline"), { "stop" }, "preview stop completes")
+  same(
+    vim.fn.getcompletion("Mdw preview live ", "cmdline"),
+    { "stop", "toggle", "url" },
+    "preview live subcommands complete"
+  )
+  mdw.setup({})
+end)
+
+add("live_http parses requests, formats responses, SSE, URL decode, and MIME", function()
+  local http = require("mdw.live_http")
+
+  eq(http.parse_request("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n").status, "incomplete", "missing CRLFCRLF is incomplete")
+
+  local get_req = http.parse_request("GET /api/state?foo=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Test: val\r\n\r\n")
+  eq(get_req.status, "ok", "valid GET parses")
+  eq(get_req.method, "GET", "method parsed")
+  eq(get_req.path, "/api/state", "path split from query")
+  eq(get_req.query, "foo=1", "query parsed")
+  eq(get_req.headers["host"], "127.0.0.1", "headers lowercased")
+  eq(get_req.headers["x-test"], "val", "custom header lowercased")
+  eq(get_req.body, "", "GET body empty")
+
+  local body = '{"line":12}'
+  local partial_post = "POST /api/jump HTTP/1.1\r\nContent-Length: " .. #body .. "\r\n\r\n" .. body:sub(1, 5)
+  eq(http.parse_request(partial_post).status, "incomplete", "partial POST body is incomplete")
+  local full_post = partial_post .. body:sub(6) .. "EXTRA"
+  local parsed_post = http.parse_request(full_post)
+  eq(parsed_post.status, "ok", "full POST body parses")
+  eq(parsed_post.body, body, "POST body matches Content-Length")
+  eq(parsed_post.consumed, #full_post - 5, "consumed tracks exact request length")
+
+  local bad_line = http.parse_request("BADREQUEST\r\n\r\n")
+  eq(bad_line.status, "error", "malformed request line errors")
+  eq(bad_line.code, 400, "malformed request returns 400")
+
+  local huge = http.parse_request(string.rep("A", 1024 * 1024 + 10))
+  eq(huge.status, "error", "oversized request errors")
+  eq(huge.code, 413, "oversized request returns 413")
+
+  local chunked = http.parse_request("POST /api/jump HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n")
+  eq(chunked.status, "error", "chunked transfer encoding rejected")
+  eq(chunked.code, 501, "chunked transfer encoding returns 501")
+
+  local dup_cl = http.parse_request("POST /api/jump HTTP/1.1\r\nContent-Length: 5\r\nContent-Length: 10\r\n\r\nhello")
+  eq(dup_cl.status, "error", "conflicting Content-Length rejected")
+  eq(dup_cl.code, 400, "conflicting Content-Length returns 400")
+
+  local resp = http.format_response(200, "OK", { ["Content-Type"] = "text/plain" }, "hello")
+  truthy(resp:find("HTTP/1.1 200 OK\r\n", 1, true) == 1, "response status line")
+  truthy(resp:find("Content-Length: 5\r\n", 1, true) ~= nil, "response sets Content-Length")
+  truthy(resp:find("Connection: close\r\n", 1, true) ~= nil, "response defaults Connection: close")
+  truthy(resp:sub(-9) == "\r\n\r\nhello", "response separates headers and body")
+
+  local sse_hdrs = http.format_sse_headers()
+  truthy(sse_hdrs:find("text/event-stream; charset=utf-8", 1, true) ~= nil, "SSE content-type")
+  truthy(sse_hdrs:find("Cache-Control: no-cache", 1, true) ~= nil, "SSE cache-control")
+  truthy(sse_hdrs:find("Connection: keep-alive", 1, true) ~= nil, "SSE keep-alive")
+  truthy(sse_hdrs:find("X-Accel-Buffering: no", 1, true) ~= nil, "SSE X-Accel-Buffering")
+
+  local frame = http.format_sse("update", "line1\nline2")
+  eq(frame, "event: update\ndata: line1\ndata: line2\n\n", "multi-line SSE frame formatted safely")
+
+  eq(http.url_decode("assets/my%20pic%2B1.png"), "assets/my pic+1.png", "url_decode decodes percent sequences")
+  eq(http.mime_type("assets/a.PNG"), "image/png", "case-insensitive png MIME")
+  eq(http.mime_type("icon.svg"), "image/svg+xml", "svg MIME")
+  eq(http.mime_type("data.json"), "application/json; charset=utf-8", "json MIME")
+  eq(http.mime_type("blob.unknown"), "application/octet-stream", "unknown MIME fallback")
+end)
+
+add("live_render maps source lines, Markdown features, assets, wikilinks, and XSS", function()
+  local render = require("mdw.live_render")
+  local dir = tmp()
+  write(dir, "assets/welcome.png", "PNGDATA")
+
+  local md = [=[
+---
+title: "Live <Demo>"
+tags: [one, two]
+---
+
+# Intro
+
+## Intro
+
+Paragraph with **bold**, *italic*, ~~strike~~, ==mark==, `<code>`, and #my/tag. ^p1
+
+> [!TIP] Pro Tip
+> Inside callout with [[Known|Custom Label]] and [[MissingNote]] and [ext](https://example.com) and [bad](javascript:alert(1)).
+
+> Plain quote
+
+- parent item
+  - [x] done child
+  - [ ] todo child
+1. ordered one
+
+| Col A | Col B |
+| :--- | ---: |
+| left | right |
+
+```lua
+local x = "<script>alert(1)</script>"
+```
+
+---
+
+![Logo](assets/welcome.png) and ![[welcome.png]] and ![Ext](https://example.com/a.png)
+
+Raw <script>alert(1)</script> text and [internal](Other.md#Sec).
+]=]
+  local lines = vim.split(md, "\n", { plain = true })
+  local doc = render.render({
+    lines = lines,
+    relpath = "Welcome.md",
+    root = dir,
+    resolve_link = function(link)
+      if link.target == "MissingNote" then
+        return { kind = "missing-note", matches = {} }
+      end
+      return { kind = "resolved", matches = { { relpath = "Known.md" } } }
+    end,
+  })
+
+  eq(doc.title, "Live <Demo>", "frontmatter title wins")
+  eq(doc.line_count, #lines, "line_count matches input lines")
+  eq(#doc.headings, 2, "collects both ATX headings")
+  eq(doc.headings[1].id, "intro", "first heading slug")
+  eq(doc.headings[2].id, "intro-2", "duplicate heading slug deduplicated")
+  eq(doc.headings[1].line, 6, "first heading source line")
+
+  truthy(doc.html:find('<section class="frontmatter" data-line-start="1" data-line-end="4">', 1, true) ~= nil, "frontmatter card line range")
+  truthy(doc.html:find("Live &lt;Demo&gt;", 1, true) ~= nil, "frontmatter escapes HTML")
+  truthy(doc.html:find('<h1 id="intro" data-line-start="6" data-line-end="6">Intro</h1>', 1, true) ~= nil, "heading line mapping")
+  truthy(doc.html:find('id="block-p1"', 1, true) ~= nil, "block ID mapped to element id")
+  truthy(doc.html:find("<strong>bold</strong>", 1, true) ~= nil, "bold rendered")
+  truthy(doc.html:find("<em>italic</em>", 1, true) ~= nil, "italic rendered")
+  truthy(doc.html:find("<del>strike</del>", 1, true) ~= nil, "strikethrough rendered")
+  truthy(doc.html:find("<mark>mark</mark>", 1, true) ~= nil, "highlight rendered")
+  truthy(doc.html:find("<code>&lt;code&gt;</code>", 1, true) ~= nil, "inline code escaped")
+  truthy(doc.html:find('<span class="mdw-tag">#my/tag</span>', 1, true) ~= nil, "inline tag rendered")
+  truthy(doc.html:find('class="callout callout-tip"', 1, true) ~= nil, "Obsidian callout rendered")
+  truthy(doc.html:find('class="mdw-wikilink" data-link-syntax="wikilink" data-link-target="Known">Custom Label</a>', 1, true) ~= nil, "resolved wikilink rendered")
+  truthy(doc.html:find('class="mdw-wikilink is-missing" data-link-syntax="wikilink" data-link-target="MissingNote">MissingNote</a>', 1, true) ~= nil, "missing wikilink flagged")
+  truthy(doc.html:find('href="https://example.com" target="_blank" rel="noopener noreferrer"', 1, true) ~= nil, "external link opens safely in new tab")
+  truthy(doc.html:find("javascript:", 1, true) == nil, "javascript URL neutralized")
+  truthy(doc.html:find("<blockquote data-line-start=", 1, true) ~= nil, "normal blockquote rendered")
+  truthy(doc.html:find('class="task-item is-checked"', 1, true) ~= nil, "checked task item rendered")
+  truthy(doc.html:find('<input type="checkbox" disabled> todo child', 1, true) ~= nil, "unchecked task item rendered")
+  truthy(doc.html:find('<td style="text-align:right">right</td>', 1, true) ~= nil, "table column alignment")
+  truthy(doc.html:find('<div class="code-block" data-lang="lua"', 1, true) ~= nil, "fenced code block with lang")
+  truthy(doc.html:find("<script>", 1, true) == nil, "raw script tags escaped everywhere")
+  truthy(doc.html:find('<hr data-line-start=', 1, true) ~= nil, "horizontal rule line-mapped")
+  truthy(doc.html:find('src="/asset/assets/welcome.png" alt="Logo"', 1, true) ~= nil, "markdown image rewritten to /asset/")
+  truthy(doc.html:find('src="/asset/assets/welcome.png" alt="welcome.png"', 1, true) ~= nil, "obsidian image embed resolved in workspace")
+  truthy(doc.html:find('src="https://example.com/a.png"', 1, true) ~= nil, "external image kept intact")
+  truthy(
+    doc.html:find('class="mdw-link" data-link-syntax="markdown" data-link-target="Other.md" data-link-heading="Sec"', 1, true) ~= nil,
+    "internal markdown link attributes"
+  )
+
+  -- Fenced code block containing YAML list dashes inside a Markdown list must not corrupt later content
+  local list_fence_md = [=[
+- Step one
+  ```yaml
+  items:
+    - alpha
+    - beta
+  ```
+- Step two
+
+## After List
+]=]
+  local lf_doc = render.render({ lines = vim.split(list_fence_md, "\n", { plain = true }) })
+  truthy(lf_doc.html:find('<div class="code-block" data-lang="yaml"', 1, true) ~= nil, "fenced code inside list renders as code-block")
+  truthy(lf_doc.html:find("- alpha", 1, true) ~= nil, "YAML list dashes inside code fence stay literal")
+  truthy(lf_doc.html:find('<h2 id="after-list"', 1, true) ~= nil, "heading after list-nested fence still renders as heading")
+  eq(#lf_doc.headings, 1, "heading after list-nested fence collected in outline")
+end)
+
+add("live preview TCP server end-to-end: SSE, unsaved edits, scroll sync, assets, jump, open, stop, health", function()
+  local mdw = require("mdw")
+  local live = require("mdw.live")
+  local health = require("mdw.health")
+  local workspace = require("mdw.workspace")
+
+  local parent = tmp()
+  local dir = parent .. "/vault"
+  vim.fn.mkdir(dir, "p")
+  git_init(dir)
+  write(parent, "secret.txt", "TOP_SECRET")
+
+  local png_bytes = "\137PNG\r\n\26\nFAKEPNG"
+  write(dir, "assets/welcome.png", png_bytes)
+  write(dir, "assets/evil.html", "<script>alert(1)</script>")
+  write(dir, ".env", "API_KEY=secret")
+  local unrelated = write(dir, "Makefile", "all:\n\techo hi\n\techo 2\n\techo 3\n\techo 4\n\techo 5\n")
+
+  local note_a_lines = {
+    "---",
+    "title: Note Alpha",
+    "---",
+    "",
+    "# Alpha Top",
+    "",
+    "See [[NoteB#Section]] and ![](assets/welcome.png).",
+  }
+  for idx = 1, 60 do
+    note_a_lines[#note_a_lines + 1] = ""
+    note_a_lines[#note_a_lines + 1] = "Paragraph line " .. idx
+  end
+  local note_a = write(dir, "NoteA.md", table.concat(note_a_lines, "\n") .. "\n")
+  local note_b = write(dir, "NoteB.md", "# Note Beta\n\nIntro\n\n## Section\n\nTarget body\n")
+
+  local saved_open = vim.ui.open
+  local saved_notify = vim.notify
+  local opened_urls = {}
+  local notices = {}
+  vim.ui.open = function(u)
+    opened_urls[#opened_urls + 1] = u
+    return {}
+  end
+  vim.notify = function(msg)
+    notices[#notices + 1] = msg
+  end
+
+  local function http_request(host, port, raw_req, half_close)
+    local client = vim.uv.new_tcp()
+    local response = ""
+    local done = false
+    client:connect(host, port, function(err)
+      if err then
+        done = true
+        return
+      end
+      client:read_start(function(rerr, chunk)
+        if rerr or not chunk then
+          done = true
+          if not client:is_closing() then
+            client:close()
+          end
+          return
+        end
+        response = response .. chunk
+      end)
+      client:write(raw_req, function()
+        if half_close and not client:is_closing() then
+          pcall(client.shutdown, client)
+        end
+      end)
+    end)
+    truthy(vim.wait(3000, function()
+      return done
+    end, 10), "HTTP request completes")
+    if not client:is_closing() then
+      client:close()
+    end
+    local hdr_end = response:find("\r\n\r\n", 1, true)
+    local head = hdr_end and response:sub(1, hdr_end - 1) or response
+    local body = hdr_end and response:sub(hdr_end + 4) or ""
+    local code = tonumber(head:match("^HTTP/%d+%.%d+%s+(%d+)"))
+    return code, head, body
+  end
+
+  mdw.setup({
+    workspace = { root = dir },
+    preview = { backend = "live", live = { debounce_ms = 25, open = true } },
+    format = { enabled = false },
+  })
+  vim.cmd.edit(vim.fn.fnameescape(note_a))
+  local buf_a = vim.api.nvim_get_current_buf()
+
+  vim.cmd("Mdw")
+  local st = live.status()
+  local host_hdr = st.host .. ":" .. st.port
+  eq(st.running, true, "bare :Mdw with preview.backend=live starts live server")
+  eq(st.host, "127.0.0.1", "server binds loopback")
+  truthy(type(st.port) == "number" and st.port > 0, "server binds ephemeral port")
+  eq(#opened_urls, 1, "browser opened once")
+  eq(opened_urls[1], st.url, "opened URL matches live server URL")
+
+  vim.cmd("Mdw preview live url")
+  truthy(notices[#notices]:find(st.url, 1, true) ~= nil, ":Mdw preview live url prints active URL")
+
+  local code, head, body = http_request(st.host, st.port, "GET / HTTP/1.1\r\nHost: " .. host_hdr .. "\r\n\r\n", true)
+  eq(code, 200, "GET / returns 200 even with immediate client half-close")
+  truthy(head:find("text/html", 1, true) ~= nil, "GET / returns HTML")
+  truthy(body:find('EventSource("/events")', 1, true) ~= nil, "UI connects to SSE /events")
+  truthy(body:find("id=\"doc-content\"", 1, true) ~= nil, "UI contains document container")
+  local token = body:match('data%-token="([A-Za-z0-9_%-]+)"')
+  truthy(token ~= nil and #token >= 16, "GET / embeds per-session token")
+
+  -- Security: bad Host / bad Origin rejected
+  local bad_host_code = http_request(st.host, st.port, "GET / HTTP/1.1\r\nHost: evil.example:1234\r\n\r\n")
+  eq(bad_host_code, 403, "non-loopback Host header rejected with 403")
+  local bad_origin_code = http_request(
+    st.host,
+    st.port,
+    "GET /api/state HTTP/1.1\r\nHost: " .. host_hdr .. "\r\nOrigin: https://evil.example\r\n\r\n"
+  )
+  eq(bad_origin_code, 403, "cross-origin Origin header rejected with 403")
+
+  local scode, _, sbody = http_request(st.host, st.port, "GET /api/state HTTP/1.1\r\nHost: " .. host_hdr .. "\r\n\r\n")
+  eq(scode, 200, "GET /api/state returns 200")
+  local state_json = vim.json.decode(sbody)
+  eq(state_json.doc.title, "Note Alpha", "/api/state returns current note title")
+  eq(state_json.scroll.cursor_line, 1, "/api/state returns initial cursor line")
+  truthy(
+    state_json.scroll.bottom_line < state_json.scroll.total_lines,
+    "bottom_line reflects visible viewport rather than full file length"
+  )
+
+  local acode, ahead, abody = http_request(
+    st.host,
+    st.port,
+    "GET /asset/assets/welcome.png HTTP/1.1\r\nHost: " .. host_hdr .. "\r\n\r\n"
+  )
+  eq(acode, 200, "GET /asset/assets/welcome.png returns 200")
+  truthy(ahead:find("image/png", 1, true) ~= nil, "asset serves image/png MIME type")
+  truthy(ahead:find("X-Content-Type-Options: nosniff", 1, true) ~= nil, "asset sets nosniff")
+  truthy(ahead:find("Content-Security-Policy: default-src 'none'; sandbox", 1, true) ~= nil, "asset sets sandbox CSP")
+  eq(abody, png_bytes, "asset returns exact file bytes")
+
+  local tcode = http_request(st.host, st.port, "GET /asset/../secret.txt HTTP/1.1\r\nHost: " .. host_hdr .. "\r\n\r\n")
+  eq(tcode, 403, "path traversal outside workspace is blocked with 403")
+
+  local html_asset_code = http_request(
+    st.host,
+    st.port,
+    "GET /asset/assets/evil.html HTTP/1.1\r\nHost: " .. host_hdr .. "\r\n\r\n"
+  )
+  eq(html_asset_code, 403, "non-image HTML file is blocked by asset allowlist")
+
+  local dot_asset_code = http_request(
+    st.host,
+    st.port,
+    "GET /asset/.env HTTP/1.1\r\nHost: " .. host_hdr .. "\r\n\r\n"
+  )
+  eq(dot_asset_code, 403, "hidden dotfile is blocked by asset server")
+
+  local mcode = http_request(st.host, st.port, "GET /asset/missing.png HTTP/1.1\r\nHost: " .. host_hdr .. "\r\n\r\n")
+  eq(mcode, 404, "missing asset returns 404")
+
+  local ncode = http_request(st.host, st.port, "GET /nope HTTP/1.1\r\nHost: " .. host_hdr .. "\r\n\r\n")
+  eq(ncode, 404, "unknown route returns 404")
+
+  -- Connect a real persistent SSE client
+  local sse_sock = vim.uv.new_tcp()
+  local sse_raw = ""
+  local sse_events = {}
+  local sse_headers_done = false
+  local sse_closed = false
+
+  local function drain_sse()
+    if not sse_headers_done then
+      local idx = sse_raw:find("\r\n\r\n", 1, true)
+      if not idx then
+        return
+      end
+      sse_headers_done = true
+      sse_raw = sse_raw:sub(idx + 4)
+    end
+    while true do
+      local sep = sse_raw:find("\n\n", 1, true)
+      if not sep then
+        break
+      end
+      local block = sse_raw:sub(1, sep - 1)
+      sse_raw = sse_raw:sub(sep + 2)
+      local ev_name = block:match("event:%s*([^\n]+)")
+      local data_lines = {}
+      for dline in block:gmatch("data:%s*([^\n]*)") do
+        data_lines[#data_lines + 1] = dline
+      end
+      sse_events[#sse_events + 1] = {
+        event = ev_name,
+        data = table.concat(data_lines, "\n"),
+      }
+    end
+  end
+
+  sse_sock:connect(st.host, st.port, function(err)
+    if err then
+      return
+    end
+    sse_sock:read_start(function(rerr, chunk)
+      if rerr or not chunk then
+        sse_closed = true
+        return
+      end
+      sse_raw = sse_raw .. chunk
+      drain_sse()
+    end)
+    sse_sock:write("GET /events HTTP/1.1\r\nHost: " .. host_hdr .. "\r\nAccept: text/event-stream\r\n\r\n")
+  end)
+
+  local function count_events(name)
+    local c = 0
+    for _, ev in ipairs(sse_events) do
+      if ev.event == name then
+        c = c + 1
+      end
+    end
+    return c
+  end
+
+  local function last_event(name)
+    for idx = #sse_events, 1, -1 do
+      if sse_events[idx].event == name then
+        return sse_events[idx]
+      end
+    end
+    return nil
+  end
+
+  truthy(vim.wait(3000, function()
+    return count_events("update") >= 1 and count_events("scroll") >= 1
+  end, 10), "SSE client receives initial update and scroll events")
+
+  local h_running = health.collect()
+  eq(h_running.live_running, true, "health reports live preview running")
+  eq(h_running.live_url, st.url, "health reports live preview URL")
+  eq(h_running.live_clients, 1, "health counts connected SSE client")
+
+  -- Unsaved buffer edit pushes live update
+  local updates_before = count_events("update")
+  vim.api.nvim_buf_set_lines(buf_a, 4, 5, false, { "# Alpha Live Unsaved Edit" })
+  truthy(vim.bo[buf_a].modified, "buffer has unsaved edits")
+  vim.api.nvim_exec_autocmds("TextChanged", { buffer = buf_a })
+  truthy(vim.wait(3000, function()
+    return count_events("update") > updates_before
+  end, 10), "unsaved edit pushes SSE update event")
+  local edited_doc = vim.json.decode(last_event("update").data)
+  truthy(edited_doc.html:find("Alpha Live Unsaved Edit", 1, true) ~= nil, "SSE update contains unsaved buffer text")
+
+  -- Cursor movement pushes live scroll event
+  local scrolls_before = count_events("scroll")
+  vim.api.nvim_win_set_cursor(0, { 20, 0 })
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = buf_a })
+  truthy(vim.wait(3000, function()
+    return count_events("scroll") > scrolls_before
+  end, 10), "cursor move pushes SSE scroll event")
+  local moved_scroll = vim.json.decode(last_event("scroll").data)
+  eq(moved_scroll.cursor_line, 20, "SSE scroll reflects moved cursor line")
+
+  -- POST /api/jump requires token and JSON content-type
+  local jump_body = '{"line":5}'
+  local no_tok_code = http_request(
+    st.host,
+    st.port,
+    "POST /api/jump HTTP/1.1\r\nHost: "
+      .. host_hdr
+      .. "\r\nContent-Type: application/json\r\nContent-Length: "
+      .. #jump_body
+      .. "\r\n\r\n"
+      .. jump_body
+  )
+  eq(no_tok_code, 403, "POST /api/jump without session token returns 403")
+
+  local bad_ct_code = http_request(
+    st.host,
+    st.port,
+    "POST /api/jump HTTP/1.1\r\nHost: "
+      .. host_hdr
+      .. "\r\nX-Mdw-Token: "
+      .. token
+      .. "\r\nContent-Type: text/plain\r\nContent-Length: "
+      .. #jump_body
+      .. "\r\n\r\n"
+      .. jump_body
+  )
+  eq(bad_ct_code, 415, "POST /api/jump with non-JSON Content-Type returns 415")
+
+  -- Authorized POST /api/jump moves Neovim cursor
+  local jcode = http_request(
+    st.host,
+    st.port,
+    "POST /api/jump HTTP/1.1\r\nHost: "
+      .. host_hdr
+      .. "\r\nX-Mdw-Token: "
+      .. token
+      .. "\r\nContent-Type: application/json\r\nContent-Length: "
+      .. #jump_body
+      .. "\r\n\r\n"
+      .. jump_body
+  )
+  eq(jcode, 200, "POST /api/jump returns 200")
+  eq(vim.api.nvim_win_get_cursor(0)[1], 5, "POST /api/jump moves Neovim cursor to requested line")
+
+  -- Debounced render in A must not revert preview after immediately switching to B
+  vim.bo[buf_a].modified = false
+  vim.api.nvim_exec_autocmds("TextChanged", { buffer = buf_a })
+  local updates_before_race = count_events("update")
+  vim.cmd.edit(vim.fn.fnameescape(note_b))
+  truthy(vim.wait(3000, function()
+    return count_events("update") > updates_before_race
+  end, 10), "BufEnter switches to NoteB immediately")
+  vim.wait(80, function()
+    return false
+  end, 10)
+  eq(vim.json.decode(last_event("update").data).title, "Note Beta", "stale debounce timer from NoteA does not revert NoteB")
+
+  -- Return to NoteA and test POST /api/open with token
+  vim.cmd.edit(vim.fn.fnameescape(note_a))
+  local updates_before_open = count_events("update")
+  local open_body = '{"syntax":"wikilink","target":"NoteB","heading":"Section"}'
+  local ocode, _, obody = http_request(
+    st.host,
+    st.port,
+    "POST /api/open HTTP/1.1\r\nHost: "
+      .. host_hdr
+      .. "\r\nX-Mdw-Token: "
+      .. token
+      .. "\r\nContent-Type: application/json\r\nContent-Length: "
+      .. #open_body
+      .. "\r\n\r\n"
+      .. open_body
+  )
+  eq(ocode, 200, "POST /api/open returns 200")
+  eq(vim.json.decode(obody).ok, true, "POST /api/open resolves target")
+  eq(workspace.normalize(vim.api.nvim_buf_get_name(0)), workspace.normalize(note_b), "Neovim opened NoteB")
+  eq(vim.api.nvim_win_get_cursor(0)[1], 5, "Neovim jumped to # Section line")
+  truthy(vim.wait(3000, function()
+    return count_events("update") > updates_before_open
+  end, 10), "POST /api/open updates live preview to new note")
+  eq(vim.json.decode(last_event("update").data).title, "Note Beta", "live preview follows opened note")
+
+  -- Wiping the previewed note buffer prevents POST /api/jump from moving an unrelated buffer
+  local buf_b = vim.api.nvim_get_current_buf()
+  vim.cmd.edit(vim.fn.fnameescape(unrelated))
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.cmd("bwipeout! " .. buf_b)
+  local stale_jcode = http_request(
+    st.host,
+    st.port,
+    "POST /api/jump HTTP/1.1\r\nHost: "
+      .. host_hdr
+      .. "\r\nX-Mdw-Token: "
+      .. token
+      .. "\r\nContent-Type: application/json\r\nContent-Length: "
+      .. #jump_body
+      .. "\r\n\r\n"
+      .. jump_body
+  )
+  eq(stale_jcode, 409, "POST /api/jump returns 409 after active note buffer is wiped")
+  eq(vim.api.nvim_win_get_cursor(0)[1], 1, "unrelated Makefile cursor is untouched")
+
+  -- Switching buffer via BufEnter updates live preview automatically
+  local updates_before_switch = count_events("update")
+  vim.cmd.edit(vim.fn.fnameescape(note_a))
+  truthy(vim.wait(3000, function()
+    return count_events("update") > updates_before_switch
+  end, 10), "BufEnter switches live preview to entered note")
+  eq(vim.json.decode(last_event("update").data).title, "Note Alpha", "BufEnter synced back to NoteA")
+
+  -- Stopping server broadcasts SSE close and is idempotent
+  vim.cmd("Mdw preview live stop")
+  eq(live.status().running, false, ":Mdw preview live stop stops server")
+  eq(live.stop(), false, "repeated live.stop() is idempotent")
+  truthy(vim.wait(3000, function()
+    return count_events("close") >= 1 or sse_closed
+  end, 10), "stopping server sends SSE close event")
+  truthy(count_events("close") >= 1, "SSE client received explicit close event")
+
+  local h_stopped = health.collect()
+  eq(h_stopped.live_running, false, "health reports live preview stopped after stop")
+  eq(h_stopped.live_clients, 0, "health reports zero clients after stop")
+
+  -- localhost host normalizes to 127.0.0.1 cleanly without error
+  local loc_url, loc_err = live.start({ host = "localhost", port = 0, open = false })
+  truthy(loc_url ~= nil and loc_err == nil, "localhost host binds cleanly")
+  eq(live.status().host, "127.0.0.1", "localhost normalizes to 127.0.0.1")
+  live.stop()
+
+  -- Toggle starts and stops cleanly
+  vim.cmd("Mdw preview live toggle")
+  eq(live.status().running, true, ":Mdw preview live toggle starts server")
+  vim.cmd("Mdw preview live toggle")
+  eq(live.status().running, false, ":Mdw preview live toggle stops server")
+
+  if not sse_sock:is_closing() then
+    sse_sock:close()
+  end
+  vim.ui.open = saved_open
+  vim.notify = saved_notify
   mdw.setup({})
 end)
 
