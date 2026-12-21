@@ -2,3 +2,5 @@ doc/tags
 .luarc.json
 *.rock
 .scratch/
+graph/target/
+

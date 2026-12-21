@@ -1,0 +1,31 @@
+[package]
+name = "mdw-graph"
+version = "0.1.0"
+edition = "2024"
+description = "Interactive Markdown workspace graph view TUI for mdw.nvim"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.28"
+notify = { version = "8", default-features = false }
+ratatui = "0.29"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+walkdir = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+debug = "limited"
+incremental = true
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1
