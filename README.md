@@ -17,6 +17,7 @@ Neovim 0.11 or newer. Setup still succeeds when an optional tool is missing.
 | markdown-oxide | LSP when `lsp.enabled` is true |
 | Obsidian CLI | Preview vault notes with `:mdw` or `:mdw preview obsidian`, open with `:mdw obsidian`, and create notes when `create.backend` is `"obsidian"` |
 | Trouble | `:mdw trouble` |
+| mdw-graph | Optional interactive graph TUI for `:mdw graph` when `graph.enabled` is true |
 
 `:checkhealth mdw` reports which of these are available.
 
@@ -29,8 +30,15 @@ Call `setup()` after install. Until then the plugin adds no commands.
 ```lua
 {
   "lmdevv/mdw.nvim",
+  -- Optional: install the mdw-graph binary on install/update (or run :mdw graph install)
+  build = function()
+    require("mdw.graph").install()
+  end,
   config = function()
-    require("mdw").setup()
+    require("mdw").setup({
+      -- Optional: enables the <leader>mG graph view mapping
+      graph = { enabled = true },
+    })
   end,
 }
 ```
@@ -40,8 +48,19 @@ Call `setup()` after install. Until then the plugin adds no commands.
 Neovim 0.12 and newer:
 
 ```lua
+-- Optional: install the mdw-graph binary on install/update (or run :mdw graph install)
+vim.api.nvim_create_autocmd("PackChanged", {
+  callback = function(ev)
+    if ev.data.spec.name == "mdw.nvim" and (ev.data.kind == "install" or ev.data.kind == "update") then
+      require("mdw.graph").install()
+    end
+  end,
+})
+
 vim.pack.add({ "https://github.com/lmdevv/mdw.nvim" })
-require("mdw").setup()
+require("mdw").setup({
+  graph = { enabled = true },
+})
 ```
 
 The command name is `:Mdw`. Typing `:mdw` is rewritten to `:Mdw`.
@@ -59,13 +78,14 @@ programs.nixvim = {
     enable = true;
     settings = {
       search.picker = "auto";
+      graph.enabled = true;
     };
     extraPackages = [ pkgs.rumdl pkgs.git ];
   };
 };
 ```
 
-`settings` is passed to `require("mdw").setup()`. `extraPackages` is added to Neovim's `PATH`. A standalone NixVim configuration imports the same module through `nixvim.lib.evalNixvim`.
+`settings` is passed to `require("mdw").setup()`. `extraPackages` is added to Neovim's `PATH`. When `settings.graph.enabled = true`, the NixVim module adds `mdw-graph` to `extraPackages` automatically. A standalone NixVim configuration imports the same module through `nixvim.lib.evalNixvim`.
 
 NixVim does not ship this plugin. Import `nixvimModules.default` from this flake. That module installs the plugin and calls `setup()`.
 
@@ -91,12 +111,19 @@ This starts a separate Neovim in a writable copy of a walkthrough vault. It does
 | `<leader>sf` | Search files |
 | `<leader>mh` | Health |
 | `<leader>mb` | Sidebar |
+| `<leader>mG` | Graph view |
 | `<leader>md` | Today's daily note |
 | `gd` | Follow the link under the cursor |
 | `<CR>` in insert, `o` in normal | Continue a list item |
 | `>>` / `<<` | Nest or unnest |
 | `<leader>mt` | Toggle a checkbox |
 | `<leader>q` | Quit all without saving changes |
+
+To run the standalone graph TUI directly against any vault:
+
+```sh
+nix run .#graph -- /path/to/vault
+```
 
 ## What it does
 
@@ -119,6 +146,10 @@ The viewer has reading themes, an outline, math, Mermaid, code highlighting, edi
 Set `preview.backend = "browser"` to make `:mdw preview` and bare `:mdw` on a note use the browser. `preview.url` changes the viewer URL, for example `"http://localhost:5184"` for a local mdweb build. The default backend remains `"obsidian"`. The web app lives separately in [lmdevv/mdweb](https://github.com/lmdevv/mdweb).
 
 **Editing.** `:mdw list continue`, `nest`, `unnest`, and `check` edit the current list item. Bind them with `lists.maps` if you want keys. `:mdw format` and `:mdw lint` use rumdl. `:mdw image` saves a clipboard PNG under `assets/` and inserts a Markdown image.
+
+**Graph view.** `:mdw graph` opens an interactive workspace graph TUI in a persistent floating terminal (toggling hides the window without restarting the layout). `:mdw graph local [depth]` opens the local neighborhood around the current note (depth 1-5), `:mdw graph close` stops the session, and `:mdw graph install` downloads a verified prebuilt release binary (or builds from source with `--source` / cargo fallback). When `graph.enabled = true`, mdw maps `<leader>mG` to toggle the graph; when `graph.enabled` is false (the default), no key is mapped.
+
+Inside the graph, `e` or `o` opens the selected note in Neovim, `v`, `s`, and `t` open it in a vertical split, horizontal split, or tab, and opening an unresolved wikilink prompts mdw to create the note. Press `Enter` for the Markdown inspector (Outline, Links, and Preview), `g` for the local graph, `/` to search, and `q` to close. When `.obsidian/graph.json` is present, its filter and display defaults are loaded automatically.
 
 ## How it works
 
@@ -169,6 +200,32 @@ require("mdw").setup({
     lint = true,
     format_on_save = false,
   },
+  graph = {
+    enabled = false, -- set true to map <leader>mG (and auto-install mdw-graph in NixVim)
+    command = nil, -- optional custom mdw-graph executable path
+    maps = {
+      open = "<leader>mG", -- set false to disable
+      local_graph = nil,
+    },
+    window = {
+      width = 0.9,
+      height = 0.9,
+      border = "rounded",
+    },
+    defaults = {
+      depth = 1, -- 1-5
+      tags = nil,
+      folders = nil,
+      attachments = nil,
+      orphans = nil,
+      unresolved = nil,
+      arrows = nil,
+    },
+    install = {
+      repo = "lmdevv/mdw.nvim",
+      tag = nil, -- nil uses latest release
+    },
+  },
 })
 ```
 
@@ -181,7 +238,7 @@ nix develop
 make test
 ```
 
-`nix develop` provides Neovim, git, and rumdl. Tests run headless. The `nix run` demo is for trying the plugin. Design notes are not part of the published tree.
+`nix develop` provides Neovim, git, Rust (`rustc`, `cargo`, `clippy`, `rustfmt`), and rumdl. Tests run headless. The `nix run` demo is for trying the plugin. Design notes are not part of the published tree.
 
 ## License
 

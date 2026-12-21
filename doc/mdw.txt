@@ -58,6 +58,12 @@ COMMANDS                                                            *mdw-command
 :mdw list nest               Indent the item one level.
 :mdw list unnest             Outdent the item one level.
 :mdw list check              Toggle a checkbox.
+:mdw graph                   Toggle the interactive graph view.
+:mdw graph local [depth]     Open the local graph around the current note.
+:mdw graph close             Stop the running graph view session.
+:mdw graph install [--source]
+                             Download a prebuilt mdw-graph binary or build
+                             it from source with cargo.
 
 ==============================================================================
 WORKSPACE                                                          *mdw-workspace*
@@ -225,7 +231,7 @@ HEALTH                                                                *mdw-healt
 
 Reports the Neovim version, workspace root, note count, skipped files,
 the note-search picker, file-search enrichment, Obsidian, rumdl,
-rendering, and markdown-oxide.
+rendering, markdown-oxide, and mdw-graph.
 
 ==============================================================================
 EDITING                                                            *mdw-editing*
@@ -283,6 +289,82 @@ without a query or fragment for another deployment, for example
 "http://localhost:5184". The website is https://github.com/lmdevv/mdweb.
 
 ==============================================================================
+GRAPH                                                              *mdw-graph*
+
+`:mdw graph` opens the optional `mdw-graph` TUI in a persistent floating
+terminal window. Running `:mdw graph` (or pressing its toggle mapping) again
+hides the floating window while keeping the running graph session alive.
+`:mdw graph local [depth]` switches to the local neighborhood around the
+current note, where `depth` is an integer from 1 to 5. `:mdw graph close`
+stops the background graph process and closes its IPC socket.
+
+Configuration:
+>lua
+  require("mdw").setup({
+    graph = {
+      enabled = false,
+      command = nil,
+      maps = {
+        open = "<leader>mG",
+        local_graph = nil,
+      },
+      window = {
+        width = 0.9,
+        height = 0.9,
+        border = "rounded",
+      },
+      defaults = {
+        depth = 1,
+        tags = nil,
+        folders = nil,
+        attachments = nil,
+        orphans = nil,
+        unresolved = nil,
+        arrows = nil,
+      },
+      install = {
+        repo = "lmdevv/mdw.nvim",
+        tag = nil,
+      },
+    },
+  })
+<
+
+Keymaps:
+When `graph.enabled` is false (the default), mdw maps no graph keys. When
+`graph.enabled` is true, `graph.maps.open` (default `<leader>mG`) toggles the
+graph view and `graph.maps.local_graph` (if set) opens the local graph. Set
+either map to `false` or `""` to disable it.
+
+TUI controls:
+	`e` / `o`    Open the selected note in the Neovim window.
+	`v`          Open the selected note in a vertical split.
+	`s`          Open the selected note in a horizontal split.
+	`t`          Open the selected note in a new tab.
+	`Enter`      Open the Markdown inspector (Outline, Links, Preview).
+	`g`          Toggle between global and local graph views.
+	`/`          Search and filter nodes.
+	`q`          Close the graph window.
+
+Opening an unresolved wikilink from the graph prompts mdw to create the note
+and rescans the graph. When `.obsidian/graph.json` exists in the vault, its
+filter and display settings are read as defaults unless overridden in
+`graph.defaults`.
+
+Installation:
+mdw looks for `mdw-graph` in `graph.command`, then on `PATH`, then in
+`stdpath("data") .. "/mdw/bin/mdw-graph"`, then in
+`graph/target/release/mdw-graph` inside the plugin directory.
+
+Run `:mdw graph install` (or `require("mdw.graph").install()`) to download a
+SHA256-verified prebuilt release archive for Linux or macOS (`x86_64` and
+`aarch64`), falling back to `cargo` when available. Pass `--source` (or
+`{ source = true }`) to build directly with `cargo`. With NixVim, setting
+`plugins.mdw.settings.graph.enabled = true` installs `mdw-graph` into Neovim's
+PATH automatically. You can also run the TUI standalone with
+`nix run .#graph -- /path/to/vault`.
+
+==============================================================================
 COMPATIBILITY                                                *mdw-compatibility*
 
 Neovim 0.11 or newer. CI tests Neovim 0.11.0 and the latest stable release on
@@ -313,6 +395,10 @@ Optional tools. Setup still succeeds when one is missing:
 		local templates read `.obsidian` without the CLI.
 	Trouble
 		`:mdw trouble` only.
+	mdw-graph
+		Optional Rust TUI for `:mdw graph`. Install with
+		`:mdw graph install`, via NixVim (`settings.graph.enabled =
+		true`), or build from `graph/`.
 
 `:mdw image` tries `wl-paste`, then `xclip`. That default is the Linux
 clipboard. Another system sets `edit.clipboard`, for example
@@ -329,14 +415,17 @@ the NixVim configuration:
     imports = [ inputs.mdw.nixvimModules.default ];
     plugins.mdw = {
       enable = true;
-      settings = { };
+      settings = {
+        graph.enabled = true;
+      };
       extraPackages = [ pkgs.rumdl ];
     };
   };
 <
 
 `settings` is passed to |mdw.setup()|. `extraPackages` is added to Neovim's
-PATH. mdw does not download those packages. NixVim does not ship this
-plugin. Import `nixvimModules.default` from this flake.
+PATH. mdw does not download those packages. When `settings.graph.enabled` is
+true, the module adds `mdw-graph` to `extraPackages` automatically. NixVim
+does not ship this plugin. Import `nixvimModules.default` from this flake.
 
 vim:tw=78:ts=8:noet:ft=help:norl:

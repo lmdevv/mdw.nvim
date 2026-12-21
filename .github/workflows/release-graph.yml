@@ -1,0 +1,65 @@
+name: release-graph
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - asset_target: x86_64-linux
+            rust_target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+          - asset_target: aarch64-linux
+            rust_target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+          - asset_target: aarch64-darwin
+            rust_target: aarch64-apple-darwin
+            os: macos-14
+          - asset_target: x86_64-darwin
+            rust_target: x86_64-apple-darwin
+            os: macos-14
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+      - name: Build mdw-graph
+        run: cargo build --release --manifest-path graph/Cargo.toml --target ${{ matrix.rust_target }}
+      - name: Package binary
+        run: |
+          tar -czf "mdw-graph-${{ matrix.asset_target }}.tar.gz" \
+            -C "graph/target/${{ matrix.rust_target }}/release" \
+            mdw-graph
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mdw-graph-${{ matrix.asset_target }}
+          path: mdw-graph-${{ matrix.asset_target }}.tar.gz
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Generate SHA256SUMS
+        working-directory: dist
+        run: sha256sum mdw-graph-*.tar.gz > SHA256SUMS
+      - name: Upload release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/mdw-graph-*.tar.gz
+            dist/SHA256SUMS
