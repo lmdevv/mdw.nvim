@@ -69,7 +69,6 @@ require("mdw").setup({
   },
   lsp = { enabled = true },
   graph = { enabled = true },
-  preview = { backend = "live" },
   create = {
     templates = {
       note = "---\ntitle: {{title}}\n---\n\n# {{title}}\n\n{{date}}\n",

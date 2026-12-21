@@ -28,8 +28,8 @@ version and optional tools.
 ==============================================================================
 COMMANDS                                                            *mdw-commands*
 
-:mdw                         Preview the current note in an Obsidian vault;
-                             otherwise show command usage.
+:mdw                         Preview the current note using `preview.backend`
+                             (live preview by default); otherwise show usage.
 :mdw health                  Run |:checkhealth| for mdw.
 :mdw search [query]          Search notes in the current workspace.
 :mdw index                   Rebuild the current workspace index.
@@ -196,9 +196,11 @@ Local commands keep working when the CLI is absent.
 ==============================================================================
 OBSIDIAN PREVIEW                                                  *mdw-preview*
 
-`:mdw` inside a vault and `:mdw preview` open the current note in the Obsidian
-desktop app and select Reading view. `:mdw obsidian` opens the note using the
-app's existing view mode. Outside a vault, bare `:mdw` shows command usage.
+`:mdw preview obsidian` (and `:mdw` / `:mdw preview` when `preview.backend` is
+`"obsidian"`) opens the current note in the Obsidian desktop app and selects
+Reading view. `:mdw obsidian` opens the note using the app's existing view mode.
+When `preview.backend` is `"obsidian"` and the buffer is outside a vault, bare
+`:mdw` shows command usage.
 
 The vault is the nearest parent directory containing a `.obsidian` directory.
 Preview uses the current buffer's vault even when the Git toplevel or pinned
@@ -285,8 +287,8 @@ code highlighting, editing, Markdown download, and document/passage sharing.
 QR sharing is available when the link fits. Media is not included. Notes
 larger than 1 MiB and links longer than 60000 characters are rejected.
 
-`preview.backend` is "obsidian" by default. Set it to "browser" or "live" to
-make `:mdw preview` and bare `:mdw` on a note use that backend. Explicit
+`preview.backend` is `"live"` by default. Set it to `"obsidian"` or `"browser"`
+to make `:mdw preview` and bare `:mdw` on a note use that backend. Explicit
 `:mdw preview obsidian` always selects Reading view in Obsidian.
 `preview.url` defaults to "https://md.luismario.me"; use an HTTP(S) base URL
 without a query or fragment for another deployment, for example
@@ -323,7 +325,7 @@ Configuration:
 >lua
   require("mdw").setup({
     preview = {
-      backend = "live", -- default is "obsidian"
+      backend = "live", -- "live" (default), "obsidian", or "browser"
       live = {
         host = "127.0.0.1",
         port = 0,
@@ -451,9 +453,10 @@ Optional tools. Setup still succeeds when one is missing:
 		LSP when `lsp.enabled` is true.
 	Obsidian CLI
 		Template list and creation when `create.backend` is
-		"obsidian", plus `:mdw`, `:mdw preview`, and `:mdw obsidian`
-		inside a vault. Daily-note search and
-		local templates read `.obsidian` without the CLI.
+		"obsidian", plus `:mdw preview obsidian`, `:mdw obsidian`,
+		and `:mdw` / `:mdw preview` when `preview.backend` is
+		"obsidian". Daily-note search and local templates read
+		`.obsidian` without the CLI.
 	Trouble
 		`:mdw trouble` only.
 	mdw-graph

@@ -15,7 +15,7 @@ Neovim 0.11 or newer. Setup still succeeds when an optional tool is missing.
 | wl-paste or xclip | `:mdw image` on Linux. Other systems set `edit.clipboard`, for example `{ "pngpaste" }` |
 | render-markdown.nvim | In-buffer rendering when `render.enabled` is true |
 | markdown-oxide | LSP when `lsp.enabled` is true |
-| Obsidian CLI | Preview vault notes with `:mdw` or `:mdw preview obsidian`, open with `:mdw obsidian`, and create notes when `create.backend` is `"obsidian"` |
+| Obsidian CLI | Preview vault notes with `:mdw preview obsidian`, open with `:mdw obsidian`, and create notes when `create.backend` is `"obsidian"` |
 | Trouble | `:mdw trouble` |
 | mdw-graph | Optional interactive graph TUI for `:mdw graph` when `graph.enabled` is true |
 
@@ -64,7 +64,7 @@ require("mdw").setup({
 ```
 
 The command name is `:Mdw`. Typing `:mdw` is rewritten to `:Mdw`.
-Inside an Obsidian vault, `:mdw` opens the current saved note in Obsidian's Reading view. Outside a vault it shows command usage.
+On a note buffer, bare `:mdw` opens live browser preview by default (or the backend set in `preview.backend`). Outside a note it shows command usage.
 
 ### NixVim
 
@@ -136,7 +136,7 @@ nix run .#graph -- /path/to/vault
 
 When `.obsidian/daily-notes.json` or `.obsidian/templates.json` is present, unset daily and template options are filled from those files. Note creation uses the CLI when `create.backend` is `"obsidian"`, or one command passes `backend=obsidian`. One template is used on its own. Several templates open a picker, including a blank note. `template=Trip` skips the picker. `{{title}}`, `{{date}}`, `{{time}}`, and `{{date:YYYY-MM-DD}}` are filled in.
 
-**Obsidian preview.** `:mdw`, `:mdw preview`, and `:mdw preview obsidian` open the current note in the desktop app and select Reading view. `:mdw obsidian` opens it using the app's existing view mode. The nearest parent containing a `.obsidian` directory identifies the vault, including vaults nested inside a Git repository. Save the note with `:write` first; these commands do not save buffer changes. Obsidian reflects subsequent saves while the note is open.
+**Obsidian preview.** `:mdw preview obsidian` (and `:mdw` / `:mdw preview` when `preview.backend = "obsidian"`) opens the current note in the desktop app and selects Reading view. `:mdw obsidian` opens it using the app's existing view mode. The nearest parent containing a `.obsidian` directory identifies the vault, including vaults nested inside a Git repository. Save the note with `:write` first; these commands do not save buffer changes. Obsidian reflects subsequent saves while the note is open.
 
 Enable **Settings → General → Command line interface** in Obsidian 1.12.7 or newer, and open the folder as a vault in Obsidian at least once. Keep the desktop app running; some installations cannot launch it through the CLI. See the [Obsidian CLI setup guide](https://help.obsidian.md/cli). mdw prefers `obsidian-cli` when that executable is available, otherwise `obsidian`. Set `obsidian.command` to a custom executable path if needed. Preview uses the CLI's `open` and `eval` commands; it requires no community plugin.
 
@@ -144,11 +144,11 @@ Enable **Settings → General → Command line interface** in Obsidian 1.12.7 or
 
 The viewer has reading themes, an outline, math, Mermaid, code highlighting, editing, downloads, and document or passage sharing. QR sharing works when the link fits a QR code. The document is carried in the URL fragment, which the browser does not send in its HTTP request; anyone with the full link can read it. Media is outside this version. Links are snapshots, so later saves do not update them. Notes larger than 1 MiB or links longer than 60,000 characters are rejected.
 
-Set `preview.backend = "browser"` to make `:mdw preview` and bare `:mdw` on a note use the browser. `preview.url` changes the viewer URL, for example `"http://localhost:5184"` for a local mdweb build. The default backend remains `"obsidian"`. The web app lives separately in [lmdevv/mdweb](https://github.com/lmdevv/mdweb).
+Set `preview.backend = "browser"` to make `:mdw preview` and bare `:mdw` on a note use the browser snapshot viewer. `preview.url` changes the viewer URL, for example `"http://localhost:5184"` for a local mdweb build. The default backend is `"live"`. The web app lives separately in [lmdevv/mdweb](https://github.com/lmdevv/mdweb).
 
-**Live preview.** `:mdw preview live` starts a zero-dependency, pure-Lua local HTTP + Server-Sent Events server bound to `127.0.0.1` and opens the current note in your browser. Unsaved buffer edits stream in real time (`TextChanged`, `TextChangedI`, `BufWritePost`), switching note buffers follows along (`BufEnter`), and scrolling/cursor movement stay smoothly synced via source-line-mapped DOM blocks. Local workspace images (Markdown images and `![[image.png]]` embeds) are served securely from inside the workspace root. In the browser, clicking internal wikilinks or Markdown note links opens them in Neovim, and double-clicking any block jumps the Neovim cursor to that line.
+**Live preview.** `:mdw`, `:mdw preview`, and `:mdw preview live` start a zero-dependency, pure-Lua local HTTP + Server-Sent Events server bound to `127.0.0.1` and open the current note in your browser. Unsaved buffer edits stream in real time (`TextChanged`, `TextChangedI`, `BufWritePost`), switching note buffers follows along (`BufEnter`), and scrolling/cursor movement stay smoothly synced via source-line-mapped DOM blocks. Local workspace images (Markdown images and `![[image.png]]` embeds) are served securely from inside the workspace root. In the browser, clicking internal wikilinks or Markdown note links opens them in Neovim, and double-clicking any block jumps the Neovim cursor to that line.
 
-Use `:mdw preview live toggle` (mapped to `<leader>mp` in the Nix demo), `:mdw preview live url`, and `:mdw preview live stop` (or `:mdw preview stop`) to control the session. Set `preview.backend = "live"` to make `:mdw preview` and bare `:mdw` on a note use live preview by default.
+Use `:mdw preview live toggle` (mapped to `<leader>mp` in the Nix demo), `:mdw preview live url`, and `:mdw preview live stop` (or `:mdw preview stop`) to control the session. Set `preview.backend = "obsidian"` or `"browser"` to change the default backend.
 
 **Editing.** `:mdw list continue`, `nest`, `unnest`, and `check` edit the current list item. Bind them with `lists.maps` if you want keys. `:mdw format` and `:mdw lint` use rumdl. `:mdw image` saves a clipboard PNG under `assets/` and inserts a Markdown image.
 
@@ -198,7 +198,7 @@ require("mdw").setup({
     },
   },
   preview = {
-    backend = "obsidian", -- "obsidian", "browser", or "live"
+    backend = "live", -- "live", "obsidian", or "browser"
     url = "https://md.luismario.me",
     live = {
       host = "127.0.0.1",

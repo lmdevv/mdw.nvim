@@ -443,7 +443,16 @@ add("commands, health, choose, and picker fallback", function()
   package.loaded["mini.pick"] = nil
 
   vim.cmd("Mdw index")
+  local saved_open = vim.ui.open
+  local opened = {}
+  vim.ui.open = function(url)
+    opened[#opened + 1] = url
+    return {}
+  end
   vim.cmd("Mdw")
+  eq(#opened, 1, "bare :Mdw on a note launches default live preview")
+  vim.cmd("Mdw preview live stop")
+  vim.ui.open = saved_open
   local unknown = pcall(vim.cmd, "Mdw nope")
   truthy(not unknown, "unknown subcommand fails")
 end)
@@ -1158,7 +1167,7 @@ fi
   vim.uv.fs_chmod(script, 493)
   local mdw = require("mdw")
   local obsidian = require("mdw.obsidian")
-  mdw.setup({ obsidian = { command = script }, format = { enabled = false } })
+  mdw.setup({ preview = { backend = "obsidian" }, obsidian = { command = script }, format = { enabled = false } })
   vim.cmd.edit(vim.fn.fnameescape(path))
   eq(require("mdw.workspace").resolve(0), dir, "ordinary workspace remains the git root")
   eq(obsidian.vault_root(0), vault, "preview finds a nested vault above the note")
@@ -1183,7 +1192,7 @@ fi
   vim.cmd("Mdw preview")
   truthy(recorded():find("eval\ncode=", 1, true), "explicit preview uses Reading view")
   truthy(vim.fn.getcompletion("Mdw pre", "cmdline")[1] == "preview", "preview completes")
-  mdw.setup({ workspace = { root = dir }, obsidian = { command = script }, format = { enabled = false } })
+  mdw.setup({ workspace = { root = dir }, preview = { backend = "obsidian" }, obsidian = { command = script }, format = { enabled = false } })
   os.remove(dir .. "/cli.log")
   vim.cmd("Mdw preview")
   truthy(recorded():find("cwd=" .. vault, 1, true), "a pinned workspace does not change the preview vault")
@@ -1203,7 +1212,7 @@ fi
   truthy(not recorded():find("eval", 1, true), "failed open does not change the view")
   os.remove(dir .. "/cli.log")
   os.remove(vault .. "/.fail-open")
-  mdw.setup({ obsidian = { command = dir .. "/missing-cli" } })
+  mdw.setup({ preview = { backend = "obsidian" }, obsidian = { command = dir .. "/missing-cli" } })
   vim.cmd("Mdw preview")
   truthy(notices[#notices]:find("Command line interface", 1, true), "missing CLI explains setup")
   local outside = write(dir, "ordinary.md", "# Ordinary\n")
@@ -2139,7 +2148,7 @@ add("live preview config defaults, validation, and completion", function()
   local config = require("mdw.config")
   mdw.setup({})
   local cfg = config.get()
-  eq(cfg.preview.backend, "obsidian", "default preview backend remains obsidian")
+  eq(cfg.preview.backend, "live", "default preview backend is live")
   eq(cfg.preview.live.host, "127.0.0.1", "default live host is loopback")
   eq(cfg.preview.live.port, 0, "default live port is ephemeral 0")
   eq(cfg.preview.live.open, true, "default live open is true")
@@ -2452,7 +2461,7 @@ add("live preview TCP server end-to-end: SSE, unsaved edits, scroll sync, assets
 
   mdw.setup({
     workspace = { root = dir },
-    preview = { backend = "live", live = { debounce_ms = 25, open = true } },
+    preview = { live = { debounce_ms = 25, open = true } },
     format = { enabled = false },
   })
   vim.cmd.edit(vim.fn.fnameescape(note_a))
@@ -2461,7 +2470,7 @@ add("live preview TCP server end-to-end: SSE, unsaved edits, scroll sync, assets
   vim.cmd("Mdw")
   local st = live.status()
   local host_hdr = st.host .. ":" .. st.port
-  eq(st.running, true, "bare :Mdw with preview.backend=live starts live server")
+  eq(st.running, true, "bare :Mdw with default preview.backend starts live server")
   eq(st.host, "127.0.0.1", "server binds loopback")
   truthy(type(st.port) == "number" and st.port > 0, "server binds ephemeral port")
   eq(#opened_urls, 1, "browser opened once")

@@ -36,7 +36,7 @@ local COMMANDS = {
 
 local USAGE = table.concat({
   "Usage:",
-  "  :mdw (preview the current note in an Obsidian vault)",
+  "  :mdw (preview the current note)",
   "  :mdw health",
   "  :mdw search [query]",
   "  :mdw index",

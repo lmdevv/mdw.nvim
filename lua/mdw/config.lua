@@ -32,7 +32,7 @@ local defaults = {
     import_daily = true,
   },
   preview = {
-    backend = "obsidian",
+    backend = "live",
     url = "https://md.luismario.me",
     live = {
       host = "127.0.0.1",
@@ -421,7 +421,7 @@ function M.apply(opts)
       import_daily = obsidian.import_daily ~= false,
     },
     preview = {
-      backend = preview.backend or "obsidian",
+      backend = preview.backend or "live",
       url = preview.url or "https://md.luismario.me",
       live = {
         host = preview_live.host or "127.0.0.1",
