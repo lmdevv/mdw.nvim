@@ -64,6 +64,32 @@ local defaults = {
     command = "markdown-oxide",
     rename = false,
   },
+  graph = {
+    enabled = false,
+    command = nil,
+    maps = {
+      open = "<leader>mG",
+      local_graph = nil,
+    },
+    window = {
+      width = 0.9,
+      height = 0.9,
+      border = "rounded",
+    },
+    defaults = {
+      depth = 1,
+      tags = nil,
+      folders = nil,
+      attachments = nil,
+      orphans = nil,
+      unresolved = nil,
+      arrows = nil,
+    },
+    install = {
+      repo = "lmdevv/mdw.nvim",
+      tag = nil,
+    },
+  },
 }
 
 local state = {
@@ -213,6 +239,86 @@ function M.apply(opts)
     end
     return value
   end
+  if opts.graph ~= nil and type(opts.graph) ~= "table" then
+    error("mdw: graph must be a table")
+  end
+  local graph = opts.graph or {}
+  if graph.enabled ~= nil and type(graph.enabled) ~= "boolean" then
+    error("mdw: graph.enabled must be a boolean")
+  end
+  if graph.command ~= nil and type(graph.command) ~= "string" then
+    error("mdw: graph.command must be a string")
+  end
+  if graph.maps ~= nil and type(graph.maps) ~= "table" then
+    error("mdw: graph.maps must be a table")
+  end
+  local graph_maps = graph.maps or {}
+  local function graph_map_key(name, fallback)
+    local value = graph_maps[name]
+    if value == nil then
+      return fallback
+    end
+    if value == false or value == "" then
+      return nil
+    end
+    if type(value) ~= "string" then
+      error("mdw: graph.maps." .. name .. " must be a string or false")
+    end
+    return value
+  end
+  if graph.window ~= nil and type(graph.window) ~= "table" then
+    error("mdw: graph.window must be a table")
+  end
+  local graph_window = graph.window or {}
+  local function graph_dimension(name, fallback)
+    local value = graph_window[name]
+    if value == nil then
+      return fallback
+    end
+    local valid_ratio = type(value) == "number" and value > 0 and value <= 1
+    local valid_cells = type(value) == "number" and value >= 10 and value % 1 == 0
+    if not valid_ratio and not valid_cells then
+      error("mdw: graph.window." .. name .. " must be a ratio in (0, 1] or an integer >= 10")
+    end
+    return value
+  end
+  if
+    graph_window.border ~= nil
+    and type(graph_window.border) ~= "string"
+    and type(graph_window.border) ~= "table"
+  then
+    error("mdw: graph.window.border must be a string or table")
+  end
+  if graph.defaults ~= nil and type(graph.defaults) ~= "table" then
+    error("mdw: graph.defaults must be a table")
+  end
+  local graph_defaults = graph.defaults or {}
+  if
+    graph_defaults.depth ~= nil
+    and (
+      type(graph_defaults.depth) ~= "number"
+      or graph_defaults.depth < 1
+      or graph_defaults.depth > 5
+      or graph_defaults.depth % 1 ~= 0
+    )
+  then
+    error("mdw: graph.defaults.depth must be an integer between 1 and 5")
+  end
+  for _, flag in ipairs({ "tags", "folders", "attachments", "orphans", "unresolved", "arrows" }) do
+    if graph_defaults[flag] ~= nil and type(graph_defaults[flag]) ~= "boolean" then
+      error("mdw: graph.defaults." .. flag .. " must be a boolean")
+    end
+  end
+  if graph.install ~= nil and type(graph.install) ~= "table" then
+    error("mdw: graph.install must be a table")
+  end
+  local graph_install = graph.install or {}
+  if graph_install.repo ~= nil and (type(graph_install.repo) ~= "string" or graph_install.repo == "") then
+    error("mdw: graph.install.repo must be a non-empty string")
+  end
+  if graph_install.tag ~= nil and type(graph_install.tag) ~= "string" then
+    error("mdw: graph.install.tag must be a string")
+  end
   local templates = {}
   for name, body in pairs(create.templates or {}) do
     if type(name) ~= "string" or type(body) ~= "string" then
@@ -281,6 +387,32 @@ function M.apply(opts)
       enabled = lsp.enabled == true,
       command = lsp.command or "markdown-oxide",
       rename = lsp.rename == true,
+    },
+    graph = {
+      enabled = graph.enabled == true,
+      command = graph.command ~= "" and graph.command or nil,
+      maps = {
+        open = graph_map_key("open", "<leader>mG"),
+        local_graph = graph_map_key("local_graph", nil),
+      },
+      window = {
+        width = graph_dimension("width", 0.9),
+        height = graph_dimension("height", 0.9),
+        border = graph_window.border ~= nil and vim.deepcopy(graph_window.border) or "rounded",
+      },
+      defaults = {
+        depth = graph_defaults.depth or 1,
+        tags = graph_defaults.tags,
+        folders = graph_defaults.folders,
+        attachments = graph_defaults.attachments,
+        orphans = graph_defaults.orphans,
+        unresolved = graph_defaults.unresolved,
+        arrows = graph_defaults.arrows,
+      },
+      install = {
+        repo = graph_install.repo or "lmdevv/mdw.nvim",
+        tag = graph_install.tag ~= "" and graph_install.tag or nil,
+      },
     },
   }
   state.ready = true

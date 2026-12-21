@@ -29,6 +29,9 @@ function M.collect()
     lsp = false,
     lsp_ready = false,
     lsp_rename = false,
+    graph_enabled = false,
+    graph_binary = nil,
+    graph_source = nil,
   }
   if not report.setup then
     return report
@@ -48,6 +51,10 @@ function M.collect()
   report.lsp = config.get().lsp.enabled
   report.lsp_ready = require("mdw.lsp").available()
   report.lsp_rename = config.get().lsp.rename
+  report.graph_enabled = config.get().graph.enabled
+  local graph_bin, graph_src = require("mdw.graph").binary()
+  report.graph_binary = graph_bin
+  report.graph_source = graph_src
   local ok, root = pcall(workspace.resolve, 0)
   if ok and root then
     report.root = root
@@ -125,6 +132,15 @@ function M.check()
   end
   if report.lsp_rename then
     vim.health.info("rename is owned by the language server")
+  end
+  if report.graph_enabled and report.graph_binary then
+    vim.health.ok("mdw-graph is available (" .. report.graph_binary .. ")")
+  elseif report.graph_enabled then
+    vim.health.warn("graph.enabled is set, but mdw-graph was not found; run :mdw graph install or enable it via NixVim")
+  elseif report.graph_binary then
+    vim.health.info("mdw-graph is available (" .. report.graph_binary .. "), graph.enabled is off")
+  else
+    vim.health.info("graph view is off")
   end
   for _, err in ipairs(report.errors) do
     vim.health.warn(err.path .. ": " .. err.message)

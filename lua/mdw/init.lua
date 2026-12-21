@@ -31,6 +31,7 @@ local COMMANDS = {
   "lint",
   "image",
   "list",
+  "graph",
 }
 
 local USAGE = table.concat({
@@ -56,6 +57,7 @@ local USAGE = table.concat({
   "  :mdw lint",
   "  :mdw image",
   "  :mdw list continue | nest | unnest | check",
+  "  :mdw graph [local [depth]|close|install [--source]]",
 }, "\n")
 
 local function map_follow(bufnr)
@@ -110,6 +112,7 @@ local function on_write(event)
 end
 
 local LIST_ACTIONS = { "continue", "nest", "unnest", "check" }
+local GRAPH_ACTIONS = { "local", "close", "install" }
 
 local function complete(arglead, cmdline)
   local before = cmdline:sub(1, #cmdline - #arglead)
@@ -125,6 +128,15 @@ local function complete(arglead, cmdline)
   if before:match("^%s*[Mm]dw%s+list%s+$") then
     local matches = {}
     for _, name in ipairs(LIST_ACTIONS) do
+      if vim.startswith(name, arglead) then
+        matches[#matches + 1] = name
+      end
+    end
+    return matches
+  end
+  if before:match("^%s*[Mm]dw%s+graph%s+$") then
+    local matches = {}
+    for _, name in ipairs(GRAPH_ACTIONS) do
       if vim.startswith(name, arglead) then
         matches[#matches + 1] = name
       end
@@ -335,6 +347,37 @@ local function dispatch(args, line1, line2)
     else
       vim.notify("mdw: list needs continue, nest, unnest, or check", vim.log.levels.ERROR)
     end
+  elseif sub == "graph" then
+    local graph = require("mdw.graph")
+    if rest == "" then
+      local ok, err = graph.toggle()
+      if not ok and err then
+        vim.notify("mdw: " .. err, vim.log.levels.ERROR)
+      end
+    else
+      local action, action_rest = rest:match("^(%S+)%s*(.*)$")
+      action_rest = vim.trim(action_rest or "")
+      if action == "local" then
+        local depth = nil
+        if action_rest ~= "" then
+          depth = tonumber(action_rest)
+          if not depth then
+            vim.notify("mdw: graph local depth must be an integer between 1 and 5", vim.log.levels.ERROR)
+            return
+          end
+        end
+        local ok, err = graph.open_local(depth)
+        if not ok and err then
+          vim.notify("mdw: " .. err, vim.log.levels.ERROR)
+        end
+      elseif action == "close" then
+        graph.close()
+      elseif action == "install" then
+        graph.install({ source = action_rest:find("%-%-source") ~= nil })
+      else
+        vim.notify("mdw: graph needs local [depth], close, or install [--source]", vim.log.levels.ERROR)
+      end
+    end
   else
     vim.notify("Unknown mdw command: " .. sub .. "\n" .. USAGE, vim.log.levels.ERROR)
   end
@@ -384,6 +427,8 @@ function M.setup(opts)
   pick.configure(config.get().search.enrich_files)
   require("mdw.render").reset()
   require("mdw.render").configure()
+  require("mdw.graph").reset()
+  require("mdw.graph").configure()
 end
 
 function M.search(query)

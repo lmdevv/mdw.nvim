@@ -1635,6 +1635,427 @@ printf '%s\n' '# Formatted'
   truthy(pcall(require("mdw.health").check), "health still runs without render-markdown")
 end)
 
+add("graph config defaults, validation, and keymap idempotency", function()
+  local mdw = require("mdw")
+  local config = require("mdw.config")
+  local graph = require("mdw.graph")
+
+  local function leader_lhs(suffix)
+    return (vim.g.mapleader or "\\") .. suffix
+  end
+  local function has_nmap(lhs)
+    local info = vim.fn.maparg(lhs, "n", false, true)
+    return type(info) == "table" and info.lhs ~= nil
+  end
+
+  local defaults = config.defaults().graph
+  eq(defaults.enabled, false, "graph defaults disabled")
+  eq(defaults.command, nil, "graph command defaults nil")
+  eq(defaults.maps.open, "<leader>mG", "graph open map default")
+  eq(defaults.maps.local_graph, nil, "graph local map default")
+  eq(defaults.window.width, 0.9, "graph window width default")
+  eq(defaults.window.height, 0.9, "graph window height default")
+  eq(defaults.window.border, "rounded", "graph window border default")
+  eq(defaults.defaults.depth, 1, "graph defaults depth")
+  eq(defaults.install.repo, "lmdevv/mdw.nvim", "graph install repo default")
+  eq(defaults.install.tag, nil, "graph install tag default")
+
+  mdw.setup({})
+  eq(has_nmap(leader_lhs("mG")), false, "disabled graph maps no keys")
+
+  mdw.setup({ graph = { enabled = true } })
+  eq(has_nmap(leader_lhs("mG")), true, "enabled graph maps <leader>mG")
+  local first_au = #vim.api.nvim_get_autocmds({ group = "mdw_graph" })
+  mdw.setup({ graph = { enabled = true } })
+  eq(#vim.api.nvim_get_autocmds({ group = "mdw_graph" }), first_au, "graph setup autocmds are idempotent")
+  eq(has_nmap(leader_lhs("mG")), true, "second setup preserves <leader>mG")
+
+  mdw.setup({
+    graph = {
+      enabled = true,
+      maps = { open = false, local_graph = "<leader>ml" },
+      window = { width = 80, height = 24, border = { "a", "b", "c", "d", "e", "f", "g", "h" } },
+      defaults = { depth = 3, tags = true, orphans = false },
+      install = { repo = "example/repo", tag = "v0.2.0" },
+    },
+  })
+  eq(config.get().graph.maps.open, nil, "maps.open = false disables open map")
+  eq(config.get().graph.maps.local_graph, "<leader>ml", "maps.local_graph is stored")
+  eq(has_nmap(leader_lhs("mG")), false, "disabling open map removes <leader>mG")
+  eq(has_nmap(leader_lhs("ml")), true, "local_graph map is installed")
+  eq(config.get().graph.window.width, 80, "integer window width is accepted")
+  eq(config.get().graph.defaults.depth, 3, "custom default depth is stored")
+  eq(config.get().graph.install.tag, "v0.2.0", "custom install tag is stored")
+
+  mdw.setup({ graph = { enabled = false } })
+  eq(has_nmap(leader_lhs("ml")), false, "disabling graph cleans up previous keymaps")
+  eq(has_nmap(leader_lhs("mG")), false, "disabled graph leaves <leader>mG unmapped")
+
+  mdw.setup({ graph = { enabled = true, maps = { open = "" } } })
+  eq(config.get().graph.maps.open, nil, "empty string map disables open map")
+  eq(has_nmap(leader_lhs("mG")), false, "empty string map does not bind <leader>mG")
+
+  local bad_configs = {
+    { graph = "nope" },
+    { graph = { enabled = "yes" } },
+    { graph = { command = 42 } },
+    { graph = { maps = "bad" } },
+    { graph = { maps = { open = 123 } } },
+    { graph = { maps = { local_graph = {} } } },
+    { graph = { window = { width = 0 } } },
+    { graph = { window = { width = 1.5 } } },
+    { graph = { window = { width = 9 } } },
+    { graph = { window = { width = 12.5 } } },
+    { graph = { window = { height = -0.5 } } },
+    { graph = { window = { border = 10 } } },
+    { graph = { defaults = { depth = 0 } } },
+    { graph = { defaults = { depth = 6 } } },
+    { graph = { defaults = { depth = 2.5 } } },
+    { graph = { defaults = { tags = "true" } } },
+    { graph = { defaults = { orphans = 0 } } },
+    { graph = { install = { repo = "" } } },
+    { graph = { install = { tag = 99 } } },
+  }
+  for idx, bad in ipairs(bad_configs) do
+    eq(pcall(mdw.setup, bad), false, "invalid graph config #" .. idx .. " is rejected")
+  end
+
+  eq(graph.platform_target({ sysname = "Linux", machine = "x86_64" }), "x86_64-linux", "linux x86_64 target")
+  eq(graph.platform_target({ sysname = "Linux", machine = "aarch64" }), "aarch64-linux", "linux aarch64 target")
+  eq(graph.platform_target({ sysname = "Darwin", machine = "arm64" }), "aarch64-darwin", "darwin arm64 target")
+  eq(graph.platform_target({ sysname = "Darwin", machine = "x86_64" }), "x86_64-darwin", "darwin x86_64 target")
+  eq(graph.platform_target({ sysname = "Windows_NT", machine = "x86_64" }), nil, "unsupported target returns nil")
+
+  mdw.setup({})
+end)
+
+add("graph root precedence and argv generation", function()
+  local mdw = require("mdw")
+  local graph = require("mdw.graph")
+  local workspace = require("mdw.workspace")
+
+  local outer = tmp()
+  git_init(outer)
+  local vault = outer .. "/vault"
+  vim.fn.mkdir(vault .. "/.obsidian", "p")
+  local vault_note = write(vault, "notes/a.md", "# A\n")
+  local outer_note = write(outer, "top.md", "# Top\n")
+
+  mdw.setup({})
+  vim.cmd.edit(vim.fn.fnameescape(vault_note))
+  eq(graph.root(0), workspace.normalize(vault), "nested .obsidian vault wins over outer git root")
+
+  mdw.setup({ workspace = { root = outer } })
+  eq(graph.root(0), workspace.normalize(outer), "pinned workspace.root wins over .obsidian vault")
+
+  mdw.setup({})
+  vim.cmd.edit(vim.fn.fnameescape(outer_note))
+  eq(graph.root(0), workspace.normalize(outer), "git root is used outside an .obsidian vault")
+
+  mdw.setup({
+    notes = { extensions = { "md", "mdx" } },
+    graph = {
+      defaults = {
+        depth = 1,
+        tags = true,
+        folders = false,
+        orphans = false,
+        arrows = true,
+      },
+    },
+  })
+  same(
+    graph.argv("/vault", { bin = "/bin/mdw-graph", ipc = "/tmp/g.sock", relpath = "notes/a.md" }),
+    {
+      "/bin/mdw-graph",
+      "/vault",
+      "--ipc",
+      "/tmp/g.sock",
+      "--extensions",
+      "md,mdx",
+      "--tags",
+      "--no-folders",
+      "--no-orphans",
+      "--arrows",
+      "--select",
+      "notes/a.md",
+    },
+    "global argv includes ipc, extensions, default toggles, and --select"
+  )
+  same(
+    graph.argv("/vault", { bin = "/bin/mdw-graph", ipc = "/tmp/g.sock", scope = "local", relpath = "notes/a.md", depth = 3 }),
+    {
+      "/bin/mdw-graph",
+      "/vault",
+      "--ipc",
+      "/tmp/g.sock",
+      "--extensions",
+      "md,mdx",
+      "--tags",
+      "--no-folders",
+      "--no-orphans",
+      "--arrows",
+      "--local",
+      "notes/a.md",
+      "--depth",
+      "3",
+    },
+    "local argv includes --local and --depth"
+  )
+
+  mdw.setup({})
+end)
+
+add("graph unix socket IPC round-trip and session lifecycle", function()
+  local mdw = require("mdw")
+  local graph = require("mdw.graph")
+  local ui = require("mdw.ui")
+  local workspace = require("mdw.workspace")
+
+  local dir = tmp()
+  local note_a = write(dir, "a.md", "# A\n\n[[b]]\n")
+  local note_b = write(dir, "b.md", "line 1\nline 2\nline 3\nline 4\nline 5\n")
+  local note_c = write(dir, "sub/c.md", "one\ntwo\nthree\n")
+
+  local argv_log = dir .. "/argv.log"
+  local fake_bin = dir .. "/fake-mdw-graph"
+  local handle = assert(io.open(fake_bin, "wb"))
+  handle:write(string.format([=[#!/bin/sh
+printf '%%s\n' "$@" > %q
+sleep 30
+]=], argv_log))
+  handle:close()
+  vim.uv.fs_chmod(fake_bin, 493)
+
+  mdw.setup({
+    workspace = { root = dir },
+    graph = {
+      enabled = true,
+      command = fake_bin,
+    },
+  })
+  vim.cmd("silent! only")
+  vim.cmd.edit(vim.fn.fnameescape(note_a))
+  local origin_win = vim.api.nvim_get_current_win()
+
+  local bin, src = graph.binary()
+  eq(bin, workspace.normalize(fake_bin), "configured graph command is resolved")
+  eq(src, "config", "configured graph command source")
+
+  local opened, open_err = graph.toggle()
+  eq(open_err, nil, "graph.toggle starts cleanly")
+  eq(opened, true, "graph.toggle returns true")
+
+  local st = graph.state()
+  eq(st.state, "visible", "session enters visible state")
+  truthy(st.win and vim.api.nvim_win_is_valid(st.win), "floating window is open")
+  eq(vim.api.nvim_win_get_config(st.win).relative, "editor", "graph window is an editor float")
+  truthy(st.buf and vim.api.nvim_buf_is_valid(st.buf), "terminal buffer is valid")
+  truthy(st.sock_path and vim.uv.fs_stat(st.sock_path) ~= nil, "unix socket file is created")
+
+  local esc_mapped = false
+  for _, km in ipairs(vim.api.nvim_buf_get_keymap(st.buf, "t")) do
+    if km.lhs == "<Esc>" and km.rhs == "<Esc>" and km.nowait == 1 then
+      esc_mapped = true
+    end
+  end
+  eq(esc_mapped, true, "buffer-local <Esc> terminal map forwards Esc to TUI")
+
+  local argv_written = vim.wait(2000, function()
+    local stat = vim.uv.fs_stat(argv_log)
+    return stat ~= nil and stat.size > 0
+  end, 20)
+  truthy(argv_written, "fake mdw-graph process ran and recorded argv")
+  local argv_text = assert(io.open(argv_log, "rb")):read("*a")
+  truthy(argv_text:find("--ipc\n" .. st.sock_path, 1, true) ~= nil, "argv passes --ipc socket path")
+  truthy(argv_text:find("--select\na.md", 1, true) ~= nil, "argv selects current note")
+
+  local client = vim.uv.new_pipe(false)
+  local connected = false
+  local received = {}
+  local recv_buf = ""
+  client:connect(st.sock_path, function(err)
+    if err then
+      return
+    end
+    connected = true
+    client:read_start(function(rerr, chunk)
+      if rerr or not chunk then
+        return
+      end
+      recv_buf = recv_buf .. chunk
+      while true do
+        local nl = recv_buf:find("\n", 1, true)
+        if not nl then
+          break
+        end
+        local line = vim.trim(recv_buf:sub(1, nl - 1))
+        recv_buf = recv_buf:sub(nl + 1)
+        if line ~= "" then
+          local ok, decoded = pcall(vim.json.decode, line)
+          if ok and type(decoded) == "table" then
+            received[#received + 1] = decoded
+          end
+        end
+      end
+    end)
+  end)
+  truthy(vim.wait(2000, function()
+    return connected
+  end, 10), "IPC client connects to Neovim unix socket")
+
+  client:write(vim.json.encode({ type = "ready", root = dir, nodes = 3, edges = 1 }) .. "\n")
+  truthy(vim.wait(2000, function()
+    return graph.state().ready == true
+  end, 10), "ready IPC message updates session state")
+
+  client:write(vim.json.encode({ type = "open_note", path = note_b, line = 4, mode = "edit" }) .. "\n")
+  truthy(vim.wait(2000, function()
+    return graph.state().state == "hidden"
+      and workspace.normalize(vim.api.nvim_buf_get_name(0)) == workspace.normalize(note_b)
+  end, 10), "open_note hides float and opens target note in origin window")
+  eq(vim.api.nvim_get_current_win(), origin_win, "open_note edit uses origin window")
+  eq(vim.api.nvim_win_get_cursor(0)[1], 4, "open_note jumps to requested line")
+
+  local first_job = st.job_id
+  local first_buf = st.buf
+  eq(graph.toggle(), true, "re-toggling hidden graph reopens float")
+  eq(graph.state().state, "visible", "session becomes visible again")
+  eq(graph.state().job_id, first_job, "re-toggle reuses running process")
+  eq(graph.state().buf, first_buf, "re-toggle reuses terminal buffer")
+  truthy(vim.wait(2000, function()
+    return #received >= 1
+  end, 10), "re-toggle sends focus command to connected client")
+  eq(received[1].type, "focus", "focus command type")
+  eq(received[1].path, workspace.normalize(note_b), "focus command targets current note")
+
+  local wins_before = #vim.api.nvim_tabpage_list_wins(0)
+  client:write(vim.json.encode({ type = "open_note", path = note_c, line = 2, mode = "vsplit" }) .. "\n")
+  truthy(vim.wait(2000, function()
+    return graph.state().state == "hidden"
+      and workspace.normalize(vim.api.nvim_buf_get_name(0)) == workspace.normalize(note_c)
+  end, 10), "open_note vsplit opens target note")
+  eq(#vim.api.nvim_tabpage_list_wins(0), wins_before, "vsplit adds one normal window as float closes")
+  eq(vim.api.nvim_win_get_cursor(0)[1], 2, "open_note vsplit jumps to requested line")
+
+  eq(graph.open_local(2), true, "open_local reopens graph in local mode")
+  eq(graph.state().state, "visible", "open_local shows float")
+  eq(graph.state().job_id, first_job, "open_local reuses running process")
+  truthy(vim.wait(2000, function()
+    return #received >= 2
+  end, 10), "open_local sends local command to connected client")
+  eq(received[2].type, "local", "local command type")
+  eq(received[2].path, workspace.normalize(note_c), "local command targets current note")
+  eq(received[2].depth, 2, "local command includes depth")
+
+  local saved_confirm = ui.confirm
+  ui.confirm = function()
+    return true
+  end
+  client:write(
+    vim.json.encode({
+      type = "open_unresolved",
+      key = "unresolved:fresh note",
+      title = "Fresh Note",
+      source = "sub/c.md",
+      mode = "edit",
+    }) .. "\n"
+  )
+  local created_path = workspace.normalize(dir .. "/sub/Fresh Note.md")
+  truthy(vim.wait(2000, function()
+    return vim.uv.fs_stat(created_path) ~= nil
+      and workspace.normalize(vim.api.nvim_buf_get_name(0)) == created_path
+  end, 10), "open_unresolved creates and opens the proposed note")
+  ui.confirm = saved_confirm
+  truthy(vim.wait(2000, function()
+    return #received >= 3 and received[3].type == "rescan"
+  end, 10), "creating an unresolved note sends rescan to graph")
+
+  local sock_path = st.sock_path
+  vim.cmd("Mdw graph close")
+  eq(graph.state().state, "stopped", ":Mdw graph close stops session")
+  eq(vim.api.nvim_buf_is_valid(first_buf), false, "closing graph wipes terminal buffer")
+  eq(vim.uv.fs_stat(sock_path), nil, "closing graph unlinks socket file")
+  pcall(function()
+    if not client:is_closing() then
+      client:close()
+    end
+  end)
+
+  vim.cmd("silent! only")
+  mdw.setup({})
+end)
+
+add("health check reports graph status", function()
+  local mdw = require("mdw")
+  local health = require("mdw.health")
+
+  local dir = tmp()
+  write(dir, "note.md", "# Note\n")
+  local fake_bin = dir .. "/mdw-graph"
+  local handle = assert(io.open(fake_bin, "wb"))
+  handle:write("#!/bin/sh\nexit 0\n")
+  handle:close()
+  vim.uv.fs_chmod(fake_bin, 493)
+
+  local function capture_health()
+    local events = {}
+    local saved = {
+      start = vim.health.start,
+      ok = vim.health.ok,
+      warn = vim.health.warn,
+      error = vim.health.error,
+      info = vim.health.info,
+    }
+    for kind, _ in pairs(saved) do
+      vim.health[kind] = function(msg)
+        events[#events + 1] = { kind = kind, msg = msg }
+      end
+    end
+    local report = health.check()
+    for kind, fn in pairs(saved) do
+      vim.health[kind] = fn
+    end
+    return report, events
+  end
+
+  local function has_event(events, kind, needle)
+    for _, ev in ipairs(events) do
+      if ev.kind == kind and type(ev.msg) == "string" and ev.msg:find(needle, 1, true) then
+        return true
+      end
+    end
+    return false
+  end
+
+  mdw.setup({ workspace = { root = dir }, graph = { enabled = false, command = dir .. "/missing-graph" } })
+  local r1, e1 = capture_health()
+  eq(r1.graph_enabled, false, "health collects graph_enabled=false")
+  eq(r1.graph_binary, nil, "health collects missing graph_binary")
+  truthy(has_event(e1, "info", "graph view is off"), "disabled + missing logs info")
+
+  mdw.setup({ workspace = { root = dir }, graph = { enabled = false, command = fake_bin } })
+  local r2, e2 = capture_health()
+  eq(r2.graph_enabled, false, "health collects graph_enabled=false with binary")
+  truthy(r2.graph_binary ~= nil, "health collects graph_binary when present")
+  eq(r2.graph_source, "config", "health collects graph_source")
+  truthy(has_event(e2, "info", "graph.enabled is off"), "disabled + available logs info")
+
+  mdw.setup({ workspace = { root = dir }, graph = { enabled = true, command = dir .. "/missing-graph" } })
+  local r3, e3 = capture_health()
+  eq(r3.graph_enabled, true, "health collects graph_enabled=true")
+  eq(r3.graph_binary, nil, "health collects missing binary when enabled")
+  truthy(has_event(e3, "warn", ":mdw graph install"), "enabled + missing logs warn")
+
+  mdw.setup({ workspace = { root = dir }, graph = { enabled = true, command = fake_bin } })
+  local r4, e4 = capture_health()
+  eq(r4.graph_enabled, true, "health collects enabled + available")
+  truthy(r4.graph_binary ~= nil, "health collects available binary")
+  truthy(has_event(e4, "ok", "mdw-graph is available"), "enabled + available logs ok")
+
+  mdw.setup({})
+end)
+
 local function finish()
   vim.cmd.cd(saved_cwd)
   for _, dir in ipairs(temps) do
