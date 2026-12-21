@@ -50,7 +50,11 @@ COMMANDS                                                            *mdw-command
 :mdw aliases {names}         Replace aliases.
 :mdw tags {names}            Replace tags.
 :mdw obsidian                Open the current note in Obsidian.
-:mdw preview [backend]       Open a saved note in Obsidian or the browser.
+:mdw preview [backend]       Preview the current note (`obsidian`, `browser`,
+                             or `live`).
+:mdw preview live [action]   Control the live preview server (`stop`,
+                             `toggle`, or `url`).
+:mdw preview stop            Stop the running live preview server.
 :mdw format                  Format the buffer with rumdl.
 :mdw lint                    Publish rumdl diagnostics.
 :mdw image                   Paste a clipboard image.
@@ -230,8 +234,8 @@ HEALTH                                                                *mdw-healt
 :checkhealth mdw
 
 Reports the Neovim version, workspace root, note count, skipped files,
-the note-search picker, file-search enrichment, Obsidian, rumdl,
-rendering, markdown-oxide, and mdw-graph.
+the note-search picker, file-search enrichment, Obsidian, live preview,
+rumdl, rendering, markdown-oxide, and mdw-graph.
 
 ==============================================================================
 EDITING                                                            *mdw-editing*
@@ -281,12 +285,57 @@ code highlighting, editing, Markdown download, and document/passage sharing.
 QR sharing is available when the link fits. Media is not included. Notes
 larger than 1 MiB and links longer than 60000 characters are rejected.
 
-`preview.backend` is "obsidian" by default. Set it to "browser" to make
-`:mdw preview` and bare `:mdw` on a note use the browser. Explicit
+`preview.backend` is "obsidian" by default. Set it to "browser" or "live" to
+make `:mdw preview` and bare `:mdw` on a note use that backend. Explicit
 `:mdw preview obsidian` always selects Reading view in Obsidian.
 `preview.url` defaults to "https://md.luismario.me"; use an HTTP(S) base URL
 without a query or fragment for another deployment, for example
 "http://localhost:5184". The website is https://github.com/lmdevv/mdweb.
+
+==============================================================================
+LIVE PREVIEW                                                        *mdw-live*
+
+`:mdw preview live` starts a zero-dependency pure-Lua HTTP + SSE preview
+server on loopback (`127.0.0.1`) and opens the current note in the browser.
+Unlike `:mdw preview browser` and `:mdw preview obsidian`, live preview reads
+directly from the Neovim buffer and streams unsaved edits in real time.
+
+Commands:
+	`:mdw preview live`         Start (if needed) and open the current note.
+	`:mdw preview live toggle`  Start or stop the live preview server.
+	`:mdw preview live url`     Print the active local preview URL.
+	`:mdw preview live stop`    Stop the server and notify browser clients.
+	`:mdw preview stop`         Shorthand for `:mdw preview live stop`.
+
+Features:
+- Real-time updates on `TextChanged`, `TextChangedI`, `BufWritePost`, and
+  `BufEnter` (when `follow_buffer` is true).
+- Smooth scroll and cursor synchronization (`CursorMoved`, `CursorMovedI`,
+  `WinScrolled`) using source-line-mapped DOM blocks.
+- Browser-to-Neovim actions: clicking internal wikilinks or Markdown note
+  links opens the target note/heading/block in Neovim; double-clicking any
+  rendered block jumps the Neovim cursor to that line.
+- Secure local asset serving: workspace-relative images and Obsidian embeds
+  (`![[image.png]]`) are served under `/asset/` only when their resolved
+  realpath stays strictly inside the workspace root.
+
+Configuration:
+>lua
+  require("mdw").setup({
+    preview = {
+      backend = "live", -- default is "obsidian"
+      live = {
+        host = "127.0.0.1",
+        port = 0,
+        open = true,
+        sync_scroll = true,
+        follow_buffer = true,
+        debounce_ms = 40,
+        theme = "auto", -- "auto", "dark", or "light"
+      },
+    },
+  })
+<
 
 ==============================================================================
 GRAPH                                                              *mdw-graph*

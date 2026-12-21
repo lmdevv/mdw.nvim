@@ -69,6 +69,7 @@ require("mdw").setup({
   },
   lsp = { enabled = true },
   graph = { enabled = true },
+  preview = { backend = "live" },
   create = {
     templates = {
       note = "---\ntitle: {{title}}\n---\n\n# {{title}}\n\n{{date}}\n",
@@ -109,6 +110,10 @@ end, { desc = "Sidebar" })
 vim.keymap.set("n", "<leader>md", function()
   vim.cmd("Mdw daily")
 end, { desc = "Today's daily note" })
+
+vim.keymap.set("n", "<leader>mp", function()
+  vim.cmd("Mdw preview live toggle")
+end, { desc = "Live preview" })
 
 vim.keymap.set("n", "<leader>q", function()
   vim.cmd("qa!")

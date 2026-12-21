@@ -61,6 +61,7 @@ let
       | space m h | Health |
       | space m b | Sidebar |
       | space m G | Interactive graph view |
+      | space m p | Live browser preview (auto-update + scroll sync) |
       | space m d | Today's daily note |
       | g d | Follow the link under the cursor |
       | Enter in insert, o | Continue a list item |
@@ -71,6 +72,8 @@ let
       The sidebar opens with all three views and a key legend at the bottom. Press o, b, or l for one view, and a to restore all three.
 
       Press space m G to open the interactive graph view. Inside the graph, press `e` or `o` to open a note back in Neovim, `g` to toggle the local graph, `/` to search, `Enter` for the Markdown inspector, and `q` to close.
+
+      Press space m p (or run `:mdw preview live`) to start the zero-dependency live browser preview. Unsaved edits stream immediately, scrolling stays synced with your cursor, local images load from the vault, and clicking wikilinks navigates Neovim. Try [[Preview]] for a full showcase.
 
       The picture above is drawn by snacks.image when the terminal supports Kitty graphics placeholders (kitty or ghostty).
 
@@ -211,9 +214,73 @@ let
       - `:mdw image` pastes a clipboard PNG into `assets/` and inserts a Markdown image.
       - `:mdw health` reports the picker, rumdl, and markdown-oxide. Press space m h.
       - `:mdw graph` opens the interactive graph view (or press space m G). Use `e` or `o` to open a note back in Neovim, `g` for the local graph, `/` to search, `Enter` for the Markdown inspector, and `q` to close.
+      - `:mdw preview live` (or space m p) opens the live browser preview; see [[Preview]].
       - `:mdw rename tour/moved.md` is last. Run it from [[money]]. It previews references, then updates them and moves the file.
 
       That is the tour.
+    '';
+    "vault/Preview.md" = ''
+      ---
+      title: Live preview showcase
+      aliases:
+        - preview tour
+      tags: [preview, demo]
+      ---
+
+      # Live preview showcase
+
+      Press space m p (or run `:mdw preview live`) to open this note in your browser. Type anywhere without saving to watch updates stream in real time, and move your cursor up and down to see smooth scroll sync.
+
+      > [!NOTE]
+      > Double-click any paragraph, list item, or table row in the browser to jump the Neovim cursor straight to that source line.
+
+      > [!TIP]
+      > Click any internal wikilink such as [[Welcome]], [[Search]], or [[Outline#Sidebar]] in the browser to open it in Neovim and follow it in the preview.
+
+      ## Local workspace assets
+
+      Local images resolve securely inside the workspace root:
+
+      ![](assets/welcome.png)
+
+      ## Formatting & tasks
+
+      Inline styles include **bold**, *italic*, ~~strikethrough~~, ==highlights==, `inline code`, and #live-preview tags.
+
+      - [x] Zero-dependency pure Lua HTTP + SSE server
+      - [x] Real-time updates on unsaved buffer edits
+      - [x] Source-line-mapped scroll & cursor sync
+      - [ ] Edit this line without saving to watch it update live
+
+      ## Tables
+
+      | Command | Purpose |
+      | :--- | :--- |
+      | `:mdw preview live` | Start live preview and open the browser |
+      | `:mdw preview live toggle` | Toggle the live preview server |
+      | `:mdw preview live url` | Print the active loopback URL |
+      | `:mdw preview live stop` | Stop the server and notify clients |
+
+      ## Code blocks
+
+      ```lua
+      -- Configure live preview as the default backend
+      require("mdw").setup({
+        preview = {
+          backend = "live",
+          live = {
+            theme = "auto",
+            sync_scroll = true,
+          },
+        },
+      })
+      ```
+
+      ---
+
+      A marked paragraph for block navigation. ^preview-mark
+
+      Back to [[Welcome]] or jump to [[Create]].
     '';
   };
 

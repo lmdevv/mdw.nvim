@@ -112,6 +112,7 @@ This starts a separate Neovim in a writable copy of a walkthrough vault. It does
 | `<leader>mh` | Health |
 | `<leader>mb` | Sidebar |
 | `<leader>mG` | Graph view |
+| `<leader>mp` | Live browser preview |
 | `<leader>md` | Today's daily note |
 | `gd` | Follow the link under the cursor |
 | `<CR>` in insert, `o` in normal | Continue a list item |
@@ -144,6 +145,10 @@ Enable **Settings → General → Command line interface** in Obsidian 1.12.7 or
 The viewer has reading themes, an outline, math, Mermaid, code highlighting, editing, downloads, and document or passage sharing. QR sharing works when the link fits a QR code. The document is carried in the URL fragment, which the browser does not send in its HTTP request; anyone with the full link can read it. Media is outside this version. Links are snapshots, so later saves do not update them. Notes larger than 1 MiB or links longer than 60,000 characters are rejected.
 
 Set `preview.backend = "browser"` to make `:mdw preview` and bare `:mdw` on a note use the browser. `preview.url` changes the viewer URL, for example `"http://localhost:5184"` for a local mdweb build. The default backend remains `"obsidian"`. The web app lives separately in [lmdevv/mdweb](https://github.com/lmdevv/mdweb).
+
+**Live preview.** `:mdw preview live` starts a zero-dependency, pure-Lua local HTTP + Server-Sent Events server bound to `127.0.0.1` and opens the current note in your browser. Unsaved buffer edits stream in real time (`TextChanged`, `TextChangedI`, `BufWritePost`), switching note buffers follows along (`BufEnter`), and scrolling/cursor movement stay smoothly synced via source-line-mapped DOM blocks. Local workspace images (Markdown images and `![[image.png]]` embeds) are served securely from inside the workspace root. In the browser, clicking internal wikilinks or Markdown note links opens them in Neovim, and double-clicking any block jumps the Neovim cursor to that line.
+
+Use `:mdw preview live toggle` (mapped to `<leader>mp` in the Nix demo), `:mdw preview live url`, and `:mdw preview live stop` (or `:mdw preview stop`) to control the session. Set `preview.backend = "live"` to make `:mdw preview` and bare `:mdw` on a note use live preview by default.
 
 **Editing.** `:mdw list continue`, `nest`, `unnest`, and `check` edit the current list item. Bind them with `lists.maps` if you want keys. `:mdw format` and `:mdw lint` use rumdl. `:mdw image` saves a clipboard PNG under `assets/` and inserts a Markdown image.
 
@@ -193,8 +198,17 @@ require("mdw").setup({
     },
   },
   preview = {
-    backend = "obsidian", -- or "browser"
+    backend = "obsidian", -- "obsidian", "browser", or "live"
     url = "https://md.luismario.me",
+    live = {
+      host = "127.0.0.1",
+      port = 0, -- 0 picks an available ephemeral loopback port
+      open = true,
+      sync_scroll = true,
+      follow_buffer = true,
+      debounce_ms = 40,
+      theme = "auto", -- "auto", "dark", or "light"
+    },
   },
   format = {
     lint = true,
