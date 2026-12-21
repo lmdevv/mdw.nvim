@@ -1,6 +1,6 @@
 [package]
 name = "mdw-graph"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 description = "Interactive Markdown workspace graph view TUI for mdw.nvim"
 license = "MIT"
@@ -9,7 +9,7 @@ license = "MIT"
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 crossterm = "0.28"
-notify = { version = "8", default-features = false }
+notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 ratatui = "0.29"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
