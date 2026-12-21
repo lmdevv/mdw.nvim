@@ -68,6 +68,7 @@ require("mdw").setup({
     },
   },
   lsp = { enabled = true },
+  graph = { enabled = true },
   create = {
     templates = {
       note = "---\ntitle: {{title}}\n---\n\n# {{title}}\n\n{{date}}\n",

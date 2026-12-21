@@ -19,10 +19,19 @@
             inherit system;
             config.allowUnfree = false;
           };
-          demo = import ./nix/demo.nix { inherit pkgs self; };
+          graph = pkgs.rustPlatform.buildRustPackage {
+            pname = "mdw-graph";
+            version = "0.1.0";
+            src = lib.cleanSource ./graph;
+            cargoLock.lockFile = ./graph/Cargo.lock;
+          };
+          demo = import ./nix/demo.nix { inherit pkgs self graph; };
         in
         {
-          packages = demo.packages;
+          packages = demo.packages // {
+            inherit graph;
+            mdw-graph = graph;
+          };
           apps = {
             default = {
               type = "app";
@@ -32,11 +41,19 @@
               type = "app";
               program = demo.program;
             };
+            graph = {
+              type = "app";
+              program = "${graph}/bin/mdw-graph";
+            };
           };
           devShells.default = pkgs.mkShell {
             packages = [
               pkgs.neovim
               pkgs.git
+              pkgs.rustc
+              pkgs.cargo
+              pkgs.clippy
+              pkgs.rustfmt
             ]
             ++ lib.optional (pkgs ? rumdl) pkgs.rumdl
             ++ lib.optional (pkgs ? stylua) pkgs.stylua;

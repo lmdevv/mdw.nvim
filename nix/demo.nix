@@ -1,6 +1,7 @@
 {
   pkgs,
   self,
+  graph ? null,
 }:
 let
   lib = pkgs.lib;
@@ -11,7 +12,8 @@ let
   ]
   ++ lib.optional (pkgs ? rumdl) pkgs.rumdl
   ++ lib.optional (pkgs ? markdown-oxide) pkgs.markdown-oxide
-  ++ lib.optional (pkgs ? imagemagick) pkgs.imagemagick;
+  ++ lib.optional (pkgs ? imagemagick) pkgs.imagemagick
+  ++ lib.optional (graph != null) graph;
 
   nvim = pkgs.wrapNeovimUnstable pkgs.neovim-unwrapped {
     extraName = "-mdw-test";
@@ -58,6 +60,7 @@ let
       | space s f | Search files, including title, alias, and tag |
       | space m h | Health |
       | space m b | Sidebar |
+      | space m G | Interactive graph view |
       | space m d | Today's daily note |
       | g d | Follow the link under the cursor |
       | Enter in insert, o | Continue a list item |
@@ -66,6 +69,8 @@ let
       | space q | Quit all without saving changes |
 
       The sidebar opens with all three views and a key legend at the bottom. Press o, b, or l for one view, and a to restore all three.
+
+      Press space m G to open the interactive graph view. Inside the graph, press `e` or `o` to open a note back in Neovim, `g` to toggle the local graph, `/` to search, `Enter` for the Markdown inspector, and `q` to close.
 
       The picture above is drawn by snacks.image when the terminal supports Kitty graphics placeholders (kitty or ghostty).
 
@@ -205,6 +210,7 @@ let
       - `:mdw dailies` searches only daily notes. Press space m d for today.
       - `:mdw image` pastes a clipboard PNG into `assets/` and inserts a Markdown image.
       - `:mdw health` reports the picker, rumdl, and markdown-oxide. Press space m h.
+      - `:mdw graph` opens the interactive graph view (or press space m G). Use `e` or `o` to open a note back in Neovim, `g` for the local graph, `/` to search, `Enter` for the Markdown inspector, and `q` to close.
       - `:mdw rename tour/moved.md` is last. Run it from [[money]]. It previews references, then updates them and moves the file.
 
       That is the tour.
