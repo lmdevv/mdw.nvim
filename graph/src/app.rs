@@ -978,6 +978,7 @@ impl AppState {
             self.viewport.center_x = b.x;
             self.viewport.center_y = b.y;
             self.camera_mode = CameraMode::Free;
+            self.hovered = None;
         }
     }
 
@@ -1016,6 +1017,7 @@ impl AppState {
             }
         };
         self.select_visible(Some(next));
+        self.center_on_visible(next);
     }
 
     fn spatial_move(&mut self, dir: NavDir) {
@@ -1032,10 +1034,12 @@ impl AppState {
                 .map(|(i, _)| VisibleIdx(i))
                 .unwrap_or(VisibleIdx(0));
             self.select_visible(Some(best));
+            self.center_on_visible(best);
             return;
         };
         if let Some(next) = self.viewport.spatial_neighbor(self.sim.bodies(), current, dir) {
             self.select_visible(Some(next));
+            self.center_on_visible(next);
         }
     }
 
@@ -1558,6 +1562,31 @@ mod tests {
         app.reduce(Action::AdjustLocalDepth(1));
         assert!(matches!(app.scope, GraphScope::Local { depth: 2, .. }));
         assert_eq!(app.visible.len(), global_count);
+    }
+
+    #[test]
+    fn cycle_and_spatial_navigation_center_viewport_and_clear_hover() {
+        let (_dir, scan) = sample_vault();
+        let mut app = AppState::new(scan, AppInit::default());
+        assert!(app.visible.len() >= 2);
+        app.hovered = Some(VisibleIdx(0));
+
+        app.reduce(Action::CycleNode { reverse: false });
+        let first = app.selected.expect("cycle selects a node");
+        let b1 = app.sim.body(first);
+        assert_eq!(app.camera_mode, CameraMode::Free);
+        assert_eq!(app.hovered, None);
+        assert!((app.viewport.center_x - b1.x).abs() < 1e-4);
+        assert!((app.viewport.center_y - b1.y).abs() < 1e-4);
+
+        app.hovered = Some(first);
+        app.reduce(Action::CycleNode { reverse: false });
+        let second = app.selected.expect("second cycle selects next node");
+        assert_ne!(second, first);
+        let b2 = app.sim.body(second);
+        assert_eq!(app.hovered, None);
+        assert!((app.viewport.center_x - b2.x).abs() < 1e-4);
+        assert!((app.viewport.center_y - b2.y).abs() < 1e-4);
     }
 
     #[test]
