@@ -52,7 +52,7 @@ local USAGE = table.concat({
   "  :mdw aliases {names}",
   "  :mdw tags {names}",
   "  :mdw obsidian",
-  "  :mdw preview [obsidian|browser]",
+  "  :mdw preview [obsidian|browser|live [stop|toggle|url]]",
   "  :mdw format",
   "  :mdw lint",
   "  :mdw image",
@@ -116,9 +116,18 @@ local GRAPH_ACTIONS = { "local", "close", "install" }
 
 local function complete(arglead, cmdline)
   local before = cmdline:sub(1, #cmdline - #arglead)
+  if before:match("^%s*[Mm]dw%s+preview%s+live%s+$") then
+    local matches = {}
+    for _, name in ipairs({ "stop", "toggle", "url" }) do
+      if vim.startswith(name, arglead) then
+        matches[#matches + 1] = name
+      end
+    end
+    return matches
+  end
   if before:match("^%s*[Mm]dw%s+preview%s+$") then
     local matches = {}
-    for _, name in ipairs({ "obsidian", "browser" }) do
+    for _, name in ipairs({ "obsidian", "browser", "live", "stop" }) do
       if vim.startswith(name, arglead) then
         matches[#matches + 1] = name
       end
@@ -216,8 +225,10 @@ end
 local function dispatch(args, line1, line2, bang)
   local sub, rest = args:match("^(%S+)%s*(.*)$")
   if sub == nil then
-    if workspace.is_note_name(vim.api.nvim_buf_get_name(0))
-      and (config.get().preview.backend == "browser" or require("mdw.obsidian").vault_root(0))
+    local preview_backend = config.get().preview.backend
+    if
+      workspace.is_note_name(vim.api.nvim_buf_get_name(0))
+      and (preview_backend == "browser" or preview_backend == "live" or require("mdw.obsidian").vault_root(0))
     then
       sub = "preview"
     else
@@ -299,9 +310,60 @@ local function dispatch(args, line1, line2, bang)
   elseif sub == "tags" then
     edit_meta("tags", list_words(rest))
   elseif sub == "preview" then
-    local backend = rest ~= "" and rest or config.get().preview.backend
+    local backend, extra
+    if rest == "" then
+      backend = config.get().preview.backend
+      extra = ""
+    else
+      backend, extra = rest:match("^(%S+)%s*(.*)$")
+      extra = vim.trim(extra or "")
+    end
+    if backend == "stop" then
+      local stopped = require("mdw.live").stop()
+      vim.notify(
+        stopped and "mdw: live preview stopped" or "mdw: live preview is not running",
+        vim.log.levels.INFO
+      )
+      return
+    end
+    if backend == "live" then
+      local live = require("mdw.live")
+      if extra == "" then
+        local url, err = live.open_current(0)
+        if not url then
+          vim.notify("mdw: " .. (err or "could not open live preview"), vim.log.levels.ERROR)
+        else
+          vim.notify("mdw: live preview at " .. url, vim.log.levels.INFO)
+        end
+      elseif extra == "stop" then
+        local stopped = live.stop()
+        vim.notify(
+          stopped and "mdw: live preview stopped" or "mdw: live preview is not running",
+          vim.log.levels.INFO
+        )
+      elseif extra == "toggle" then
+        local result, err = live.toggle()
+        if result == false and not err then
+          vim.notify("mdw: live preview stopped", vim.log.levels.INFO)
+        elseif type(result) == "string" then
+          vim.notify("mdw: live preview at " .. result, vim.log.levels.INFO)
+        else
+          vim.notify("mdw: " .. (err or "could not toggle live preview"), vim.log.levels.ERROR)
+        end
+      elseif extra == "url" then
+        local st = live.status()
+        if st.running and st.url then
+          vim.notify("mdw: live preview at " .. st.url, vim.log.levels.INFO)
+        else
+          vim.notify("mdw: live preview is not running", vim.log.levels.INFO)
+        end
+      else
+        vim.notify("mdw: preview live needs stop, toggle, or url", vim.log.levels.ERROR)
+      end
+      return
+    end
     if backend ~= "browser" and backend ~= "obsidian" then
-      vim.notify("mdw: preview needs browser or obsidian", vim.log.levels.ERROR)
+      vim.notify("mdw: preview needs obsidian, browser, or live", vim.log.levels.ERROR)
       return
     end
     local ok, err
@@ -428,6 +490,7 @@ function M.setup(opts)
   pick.configure(config.get().search.enrich_files)
   require("mdw.render").reset()
   require("mdw.render").configure()
+  require("mdw.live").reset()
   require("mdw.graph").reset()
   require("mdw.graph").configure()
 end

@@ -32,6 +32,11 @@ function M.collect()
     graph_enabled = false,
     graph_binary = nil,
     graph_source = nil,
+    live_running = false,
+    live_url = nil,
+    live_clients = 0,
+    live_host = nil,
+    live_port = nil,
   }
   if not report.setup then
     return report
@@ -39,6 +44,13 @@ function M.collect()
   report.enrich = config.get().search.enrich_files
   report.picker = pick.backend()
   report.browser_url = config.get().preview.url
+  local live_status = require("mdw.live").status()
+  local live_cfg = config.get().preview.live
+  report.live_running = live_status.running
+  report.live_url = live_status.url
+  report.live_clients = live_status.clients
+  report.live_host = live_status.host or live_cfg.host
+  report.live_port = live_status.port ~= nil and live_status.port or live_cfg.port
   report.obsidian = config.get().obsidian.enabled
     or config.get().create.backend == "obsidian"
     or require("mdw.obsidian").vault_root(0) ~= nil
@@ -108,6 +120,24 @@ function M.check()
     vim.health.info("obsidian CLI integration is off")
   end
   vim.health.info("browser preview: " .. report.browser_url .. " (saved note snapshot; no external compressor required)")
+  if report.live_running and report.live_url then
+    vim.health.ok(
+      string.format(
+        "live preview: %s (%d client%s)",
+        report.live_url,
+        report.live_clients,
+        report.live_clients == 1 and "" or "s"
+      )
+    )
+  else
+    vim.health.info(
+      string.format(
+        "live preview: stopped (bind %s:%d, run :mdw preview live)",
+        report.live_host or "127.0.0.1",
+        report.live_port or 0
+      )
+    )
+  end
   if report.rumdl then
     vim.health.ok("rumdl is available")
   else

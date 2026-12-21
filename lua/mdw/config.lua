@@ -34,6 +34,15 @@ local defaults = {
   preview = {
     backend = "obsidian",
     url = "https://md.luismario.me",
+    live = {
+      host = "127.0.0.1",
+      port = 0,
+      open = true,
+      sync_scroll = true,
+      follow_buffer = true,
+      debounce_ms = 40,
+      theme = "auto",
+    },
   },
   format = {
     enabled = true,
@@ -147,13 +156,64 @@ function M.apply(opts)
   local daily = opts.daily or {}
   local obsidian = opts.obsidian or {}
   local preview = opts.preview or {}
-  if preview.backend ~= nil and preview.backend ~= "obsidian" and preview.backend ~= "browser" then
-    error("mdw: preview.backend must be obsidian or browser")
+  if
+    preview.backend ~= nil
+    and preview.backend ~= "obsidian"
+    and preview.backend ~= "browser"
+    and preview.backend ~= "live"
+  then
+    error("mdw: preview.backend must be obsidian, browser, or live")
   end
   if preview.url ~= nil
     and (type(preview.url) ~= "string" or not preview.url:match("^https?://[^/%s?#]+[^%s?#]*$"))
   then
     error("mdw: preview.url must be an HTTP(S) URL without a query or fragment")
+  end
+  if preview.live ~= nil and type(preview.live) ~= "table" then
+    error("mdw: preview.live must be a table")
+  end
+  local preview_live = preview.live or {}
+  if preview_live.host ~= nil then
+    if
+      type(preview_live.host) ~= "string"
+      or (preview_live.host ~= "127.0.0.1" and preview_live.host ~= "localhost" and preview_live.host ~= "::1")
+    then
+      error("mdw: preview.live.host must be 127.0.0.1, localhost, or ::1")
+    end
+  end
+  if
+    preview_live.port ~= nil
+    and (
+      type(preview_live.port) ~= "number"
+      or preview_live.port < 0
+      or preview_live.port > 65535
+      or preview_live.port % 1 ~= 0
+    )
+  then
+    error("mdw: preview.live.port must be an integer between 0 and 65535")
+  end
+  if preview_live.open ~= nil and type(preview_live.open) ~= "boolean" then
+    error("mdw: preview.live.open must be a boolean")
+  end
+  if preview_live.sync_scroll ~= nil and type(preview_live.sync_scroll) ~= "boolean" then
+    error("mdw: preview.live.sync_scroll must be a boolean")
+  end
+  if preview_live.follow_buffer ~= nil and type(preview_live.follow_buffer) ~= "boolean" then
+    error("mdw: preview.live.follow_buffer must be a boolean")
+  end
+  if
+    preview_live.debounce_ms ~= nil
+    and (type(preview_live.debounce_ms) ~= "number" or preview_live.debounce_ms < 0)
+  then
+    error("mdw: preview.live.debounce_ms must be a non-negative number")
+  end
+  if
+    preview_live.theme ~= nil
+    and preview_live.theme ~= "auto"
+    and preview_live.theme ~= "dark"
+    and preview_live.theme ~= "light"
+  then
+    error("mdw: preview.live.theme must be auto, dark, or light")
   end
   if navigation.gd ~= nil and type(navigation.gd) ~= "boolean" then
     error("mdw: navigation.gd must be a boolean")
@@ -363,6 +423,15 @@ function M.apply(opts)
     preview = {
       backend = preview.backend or "obsidian",
       url = preview.url or "https://md.luismario.me",
+      live = {
+        host = preview_live.host or "127.0.0.1",
+        port = preview_live.port ~= nil and preview_live.port or 0,
+        open = preview_live.open ~= false,
+        sync_scroll = preview_live.sync_scroll ~= false,
+        follow_buffer = preview_live.follow_buffer ~= false,
+        debounce_ms = preview_live.debounce_ms ~= nil and preview_live.debounce_ms or 40,
+        theme = preview_live.theme or "auto",
+      },
     },
     format = {
       enabled = format.enabled ~= false,
